@@ -25,6 +25,8 @@ export interface SnapTestConfig {
   worleyPointCount: number;    // Number of candidate points to sample for Worley
   worleyThreshold: number;    // Threshold for Worley noise (0-1)
   worleySeed: number;          // Seed for Worley noise
+  smoothingEnabled: boolean;  // Whether to apply Laplacian smoothing
+  smoothingStrength: number;  // Strength of smoothing (0-1)
   damping: number;             // Velocity damping (0-1)
   iterations: number;          // Number of simulation steps per frame
   maxIterations: number;       // Maximum total iterations (0 = unlimited)
@@ -46,6 +48,8 @@ export function getDefaultSnapTestConfig(): SnapTestConfig {
     worleyPointCount: 1000,
     worleyThreshold: 0.5,
     worleySeed: Math.floor(Math.random() * 1000000),
+    smoothingEnabled: false,
+    smoothingStrength: 0.3,
     damping: 0.9,
     iterations: 5,
     maxIterations: 100, // 0 = unlimited
@@ -164,11 +168,23 @@ export function createCircleControlPoints(
 }
 
 /**
+ * Simple seeded random number generator (Linear Congruential Generator).
+ * Returns a function that generates deterministic random numbers based on seed.
+ */
+function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1664525 + 1013904223) % 2**32;
+    return state / 2**32;
+  };
+}
+
+/**
  * Generates control points using Worley noise threshold sampling.
  * Samples random points in [0,1] space and keeps those where Worley noise exceeds threshold.
  * @param pointCount Number of candidate points to sample (default: 1000)
  * @param threshold Noise threshold (0-1, default: 0.5)
- * @param seed Random seed for Worley noise (default: random)
+ * @param seed Random seed for Worley noise and point sampling (default: random)
  * @returns Control points in [-1, 1] coordinate space
  */
 export function createWorleyControlPoints(
@@ -176,21 +192,28 @@ export function createWorleyControlPoints(
   threshold: number = 0.5,
   seed?: number
 ): Point2D[] {
+  // Use provided seed or generate one
+  const actualSeed = seed ?? Math.floor(Math.random() * 1000000);
+  
   // Initialize Worley noise generator with random feature points
   // numPoints determines how many feature points are generated
   // Using a reasonable number for good coverage
   const numFeaturePoints = 50;
   const worley = new Worley({
     numPoints: numFeaturePoints,
-    seed: seed ?? Math.floor(Math.random() * 1000000),
+    seed: actualSeed,
   });
+  
+  // Create seeded random number generator for deterministic point sampling
+  // Use offset seed to avoid correlation with Worley noise seed
+  const random = seededRandom(actualSeed + 1000);
   
   const points: Point2D[] = [];
   
-  // Sample random points in [0, 1] space
+  // Sample random points in [0, 1] space using seeded RNG for determinism
   for (let i = 0; i < pointCount; i++) {
-    const x = Math.random();
-    const y = Math.random();
+    const x = random();
+    const y = random();
     
     // Get Worley noise value at this point
     // Worley noise returns distance to nearest feature point
@@ -411,6 +434,107 @@ function calculateSpringForce(
 }
 
 /**
+ * Applies Laplacian smoothing to line points on the same segment.
+ * Each point is moved toward the average of its neighbors.
+ * For points adjacent to vertices, includes the vertex position in the average.
+ */
+function applyLaplacianSmoothing(
+  linePoints: LinePoint[],
+  segments: LineSegment[],
+  vertices: Point2D[],
+  strength: number
+): void {
+  // Group points by segment
+  const pointsBySegment = new Map<number, LinePoint[]>();
+  for (const linePoint of linePoints) {
+    if (!pointsBySegment.has(linePoint.segmentIndex)) {
+      pointsBySegment.set(linePoint.segmentIndex, []);
+    }
+    pointsBySegment.get(linePoint.segmentIndex)!.push(linePoint);
+  }
+  
+  // Store new positions (don't modify while iterating)
+  const newPositions = new Map<LinePoint, Point2D>();
+  
+  // Apply smoothing to each segment
+  for (const [segIdx, points] of pointsBySegment) {
+    const segment = segments[segIdx];
+    const startVertex = vertices[segment.startVertexIndex];
+    const endVertex = vertices[segment.endVertexIndex];
+    
+    // Sort by pointIndex
+    const sortedPoints = [...points].sort((a, b) => a.pointIndex - b.pointIndex);
+    
+    for (let i = 0; i < sortedPoints.length; i++) {
+      const point = sortedPoints[i];
+      const currentPos = point.position;
+      
+      // Find neighbors
+      const prevPoint = i > 0 ? sortedPoints[i - 1] : null;
+      const nextPoint = i < sortedPoints.length - 1 ? sortedPoints[i + 1] : null;
+      
+      // Check if this is the first or last point (adjacent to a vertex)
+      const isFirstPoint = point.pointIndex === 0;
+      const isLastPoint = point.pointIndex === sortedPoints[sortedPoints.length - 1].pointIndex;
+      
+      if (!prevPoint && !nextPoint) {
+        // Single point, no smoothing
+        newPositions.set(point, [...currentPos] as Point2D);
+        continue;
+      }
+      
+      // Calculate average of neighbors (including vertex if at endpoint)
+      let avgX = 0;
+      let avgY = 0;
+      let neighborCount = 0;
+      
+      // Include vertex position for first point
+      if (isFirstPoint) {
+        avgX += startVertex[0];
+        avgY += startVertex[1];
+        neighborCount++;
+      }
+      
+      // Include previous point if it exists
+      if (prevPoint) {
+        avgX += prevPoint.position[0];
+        avgY += prevPoint.position[1];
+        neighborCount++;
+      }
+      
+      // Include next point if it exists
+      if (nextPoint) {
+        avgX += nextPoint.position[0];
+        avgY += nextPoint.position[1];
+        neighborCount++;
+      }
+      
+      // Include vertex position for last point
+      if (isLastPoint) {
+        avgX += endVertex[0];
+        avgY += endVertex[1];
+        neighborCount++;
+      }
+      
+      avgX /= neighborCount;
+      avgY /= neighborCount;
+      
+      // Interpolate between current position and average
+      const newX = currentPos[0] * (1 - strength) + avgX * strength;
+      const newY = currentPos[1] * (1 - strength) + avgY * strength;
+      
+      newPositions.set(point, [newX, newY]);
+    }
+  }
+  
+  // Apply new positions
+  for (const [point, newPos] of newPositions) {
+    point.position[0] = newPos[0];
+    point.position[1] = newPos[1];
+  }
+}
+
+/**
  * Runs one iteration of the force simulation.
  */
 export function simulateStep(
@@ -509,6 +633,11 @@ export function simulateStep(
       vertex[0] += velocity[0];
       vertex[1] += velocity[1];
     }
+  }
+  
+  // Apply Laplacian smoothing if enabled
+  if (config.smoothingEnabled) {
+    applyLaplacianSmoothing(linePoints, segments, vertices, config.smoothingStrength);
   }
 }
 

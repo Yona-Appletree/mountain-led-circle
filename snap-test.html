@@ -201,6 +201,19 @@
         </div>
         
         <div class="control-group">
+          <label>
+            <input type="checkbox" id="smoothingEnabled">
+            Laplacian Smoothing
+          </label>
+        </div>
+        
+        <div class="control-group" id="smoothingControls" style="display: none;">
+          <label for="smoothingStrength">Smoothing Strength</label>
+          <input type="range" id="smoothingStrength" min="0" max="1" step="0.01" value="0.3">
+          <span class="value" id="smoothingStrengthValue">0.3</span>
+        </div>
+        
+        <div class="control-group">
           <label for="damping">Damping</label>
           <input type="range" id="damping" min="0.5" max="1.0" step="0.01" value="0.9">
           <span class="value" id="dampingValue">0.9</span>
