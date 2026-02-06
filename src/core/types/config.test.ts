@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { Config, RingConfig, VoronoiConfig, VisualizationConfig } from "./config";
+import type { Config, RingConfig, VoronoiConfig, TopoConfig, VisualizationConfig } from "./config";
 import type { RingOrder } from "../led/ring-order";
 
 describe("Config types", () => {
@@ -27,6 +27,16 @@ describe("Config types", () => {
     expect(voronoiConfig.extensionAmount).toBe(0.05);
   });
 
+  it("should define TopoConfig", () => {
+    const topoConfig: TopoConfig = {
+      enabled: false,
+      featureFile: undefined,
+      extractionMethod: undefined,
+    };
+
+    expect(topoConfig.enabled).toBe(false);
+  });
+
   it("should define VisualizationConfig", () => {
     const vizConfig: VisualizationConfig = {
       backgroundColor: "#ffffff",
@@ -35,10 +45,14 @@ describe("Config types", () => {
       ledPointColor: "#ff0000",
       circleStrokeColor: "#000000",
       strokeWidth: 1,
+      featurePointColor: "#0066ff",
+      featureLineColor: "#0066ff80",
+      showFeatures: false,
     };
 
     expect(vizConfig.backgroundColor).toBe("#ffffff");
     expect(vizConfig.strokeWidth).toBe(1);
+    expect(vizConfig.showFeatures).toBe(false);
   });
 
   it("should define complete Config", () => {
@@ -55,6 +69,9 @@ describe("Config types", () => {
       voronoi: {
         extensionAmount: 0.05,
       },
+      topo: {
+        enabled: false,
+      },
       visualization: {
         backgroundColor: "#ffffff",
         cellStrokeColor: "#333333",
@@ -62,6 +79,9 @@ describe("Config types", () => {
         ledPointColor: "#ff0000",
         circleStrokeColor: "#000000",
         strokeWidth: 1,
+        featurePointColor: "#0066ff",
+        featureLineColor: "#0066ff80",
+        showFeatures: false,
       },
     };
 

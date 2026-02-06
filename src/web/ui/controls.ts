@@ -162,6 +162,71 @@ export function createControls(
   );
   container.appendChild(voronoiSection);
 
+  // Topo Configuration Section
+  const topoSection = document.createElement("div");
+  topoSection.innerHTML = "<h2>Topographic Features</h2>";
+  
+  // Enable toggle
+  const enabledDiv = document.createElement("div");
+  enabledDiv.style.marginBottom = "10px";
+  const enabledLabel = document.createElement("label");
+  enabledLabel.textContent = "Enable Topo Features: ";
+  const enabledCheckbox = document.createElement("input");
+  enabledCheckbox.type = "checkbox";
+  enabledCheckbox.checked = state.config.topo.enabled;
+  enabledCheckbox.addEventListener("change", () => {
+    updateConfig(state, {
+      topo: {
+        ...state.config.topo,
+        enabled: enabledCheckbox.checked,
+      },
+    });
+    // Update disabled state of other controls
+    fileInput.disabled = !enabledCheckbox.checked;
+    showFeaturesCheckbox.disabled = !enabledCheckbox.checked;
+  });
+  enabledLabel.appendChild(enabledCheckbox);
+  enabledDiv.appendChild(enabledLabel);
+  topoSection.appendChild(enabledDiv);
+
+  // Feature file input
+  const fileDiv = document.createElement("div");
+  fileDiv.style.marginBottom = "10px";
+  const fileLabel = document.createElement("label");
+  fileLabel.textContent = "Feature File: ";
+  fileLabel.style.display = "block";
+  fileLabel.style.marginBottom = "5px";
+  const fileInput = document.createElement("input");
+  fileInput.type = "text";
+  fileInput.placeholder = "data/features/mt_hood_contour.json";
+  fileInput.value = state.config.topo.featureFile || "";
+  fileInput.disabled = !state.config.topo.enabled;
+  fileInput.style.width = "100%";
+  fileInput.style.padding = "5px";
+  fileInput.addEventListener("input", () => {
+    updateConfig(state, {
+      topo: {
+        ...state.config.topo,
+        featureFile: fileInput.value || undefined,
+      },
+    });
+  });
+  fileDiv.appendChild(fileLabel);
+  fileDiv.appendChild(fileInput);
+  topoSection.appendChild(fileDiv);
+
+  // Extraction method display (read-only)
+  if (state.config.topo.extractionMethod) {
+    const methodDiv = document.createElement("div");
+    methodDiv.textContent = `Method: ${state.config.topo.extractionMethod}`;
+    methodDiv.style.fontSize = "0.9em";
+    methodDiv.style.color = "#666";
+    methodDiv.style.marginBottom = "10px";
+    topoSection.appendChild(methodDiv);
+  }
+
+  container.appendChild(topoSection);
+
   // Visualization Section
   const vizSection = document.createElement("div");
   vizSection.innerHTML = "<h2>Visualization</h2>";
@@ -232,6 +297,51 @@ export function createControls(
       { min: 0.5, max: 10, step: 0.5 }
     )
   );
+  
+  // Show Features toggle
+  const showFeaturesDiv = document.createElement("div");
+  showFeaturesDiv.style.marginBottom = "10px";
+  const showFeaturesLabel = document.createElement("label");
+  showFeaturesLabel.textContent = "Show Topo Features: ";
+  const showFeaturesCheckbox = document.createElement("input");
+  showFeaturesCheckbox.type = "checkbox";
+  showFeaturesCheckbox.checked = state.config.visualization.showFeatures;
+  showFeaturesCheckbox.disabled = !state.config.topo.enabled;
+  showFeaturesCheckbox.addEventListener("change", () => {
+    updateConfig(state, {
+      visualization: {
+        ...state.config.visualization,
+        showFeatures: showFeaturesCheckbox.checked,
+      },
+    });
+  });
+  showFeaturesLabel.appendChild(showFeaturesCheckbox);
+  showFeaturesDiv.appendChild(showFeaturesLabel);
+  vizSection.appendChild(showFeaturesDiv);
+  
+  vizSection.appendChild(
+    createColorInput(
+      "Feature Point Color",
+      state.config.visualization.featurePointColor,
+      (value) => {
+        updateConfig(state, {
+          visualization: { ...state.config.visualization, featurePointColor: value },
+        });
+      }
+    )
+  );
+  vizSection.appendChild(
+    createColorInput(
+      "Feature Line Color",
+      state.config.visualization.featureLineColor,
+      (value) => {
+        updateConfig(state, {
+          visualization: { ...state.config.visualization, featureLineColor: value },
+        });
+      }
+    )
+  );
+  
   container.appendChild(vizSection);
 }
 

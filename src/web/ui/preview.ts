@@ -1,9 +1,12 @@
 import type { Config } from "../../core/types/config";
 import type { Cell } from "../../core/types/cell";
+import type { TopoFeature } from "../../core/topo/types";
+import { getFeatureLines } from "../../core/topo/load";
 
 export interface PreviewRenderer {
   canvas: HTMLCanvasElement;
   render(config: Config, cells: Cell[]): void;
+  setTopoFeature(feature: TopoFeature | null): void;
 }
 
 export function createPreviewRenderer(canvas: HTMLCanvasElement): PreviewRenderer {
@@ -11,6 +14,8 @@ export function createPreviewRenderer(canvas: HTMLCanvasElement): PreviewRendere
   if (!ctx) {
     throw new Error("Could not get 2D context");
   }
+
+  let topoFeature: TopoFeature | null = null;
 
   return {
     canvas,
@@ -65,8 +70,67 @@ export function createPreviewRenderer(canvas: HTMLCanvasElement): PreviewRendere
         ctx.arc(point[0], point[1], 3, 0, 2 * Math.PI);
         ctx.fill();
       }
+
+      // Render topo features overlay if enabled
+      if (config.visualization.showFeatures && topoFeature) {
+        renderTopoFeatures(ctx, config, topoFeature, centerX, centerY, scale);
+      }
+    },
+    setTopoFeature(feature: TopoFeature | null) {
+      topoFeature = feature;
     },
   };
+}
+
+/**
+ * Render topographic features overlay.
+ */
+function renderTopoFeatures(
+  ctx: CanvasRenderingContext2D,
+  config: Config,
+  feature: TopoFeature,
+  centerX: number,
+  centerY: number,
+  scale: number
+) {
+  const { featurePointColor, featureLineColor } = config.visualization;
+
+  // Render constraint points
+  ctx.fillStyle = featurePointColor;
+  ctx.strokeStyle = featurePointColor;
+
+  for (const pointType in feature.points) {
+    const points = feature.points[pointType];
+    for (const point of points) {
+      const [x, y] = point; // [x, y, weight]
+      const [cx, cy] = transformPoint([x, y], centerX, centerY, scale);
+
+      // Draw small circle for each point
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+
+  // Render feature lines
+  ctx.strokeStyle = featureLineColor;
+  ctx.lineWidth = 1;
+
+  const lines = getFeatureLines(feature);
+  for (const line of lines) {
+    if (line.length < 2) continue;
+
+    ctx.beginPath();
+    const [startX, startY] = transformPoint(line[0], centerX, centerY, scale);
+    ctx.moveTo(startX, startY);
+
+    for (let i = 1; i < line.length; i++) {
+      const [x, y] = transformPoint(line[i], centerX, centerY, scale);
+      ctx.lineTo(x, y);
+    }
+
+    ctx.stroke();
+  }
 }
 
 function transformPoint(

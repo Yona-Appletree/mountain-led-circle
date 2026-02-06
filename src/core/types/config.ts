@@ -15,6 +15,12 @@ export interface VoronoiConfig {
   extensionAmount: number; // Extension beyond circle boundary (as fraction of radius, default: 0.05)
 }
 
+export interface TopoConfig {
+  enabled: boolean;
+  featureFile?: string; // Path/URL to features JSON (or filename if in standard location)
+  extractionMethod?: string; // Which method was used (for UI display)
+}
+
 export interface VisualizationConfig {
   backgroundColor: string;
   cellStrokeColor: string;
@@ -22,10 +28,14 @@ export interface VisualizationConfig {
   ledPointColor: string;
   circleStrokeColor: string;
   strokeWidth: number;
+  featurePointColor: string; // Color for constraint points
+  featureLineColor: string; // Color for feature lines
+  showFeatures: boolean; // Toggle topo feature visualization
 }
 
 export interface Config {
   ring: RingConfig;
   voronoi: VoronoiConfig;
+  topo: TopoConfig;
   visualization: VisualizationConfig;
 }

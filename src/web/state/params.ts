@@ -37,6 +37,11 @@ export function getDefaultConfig(): Config {
     voronoi: {
       extensionAmount: 0.05,
     },
+    topo: {
+      enabled: false,
+      featureFile: undefined,
+      extractionMethod: undefined,
+    },
     visualization: {
       backgroundColor: "#ffffff",
       cellStrokeColor: "#333333",
@@ -44,6 +49,9 @@ export function getDefaultConfig(): Config {
       ledPointColor: "#ff0000",
       circleStrokeColor: "#000000",
       strokeWidth: 1,
+      featurePointColor: "#0066ff", // Blue for constraint points
+      featureLineColor: "#0066ff80", // Semi-transparent blue for lines
+      showFeatures: false,
     },
   };
 }

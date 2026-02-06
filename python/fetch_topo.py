@@ -151,8 +151,8 @@ Available datasets:
     USGS1m   - 1m resolution (academic users only)
 
 Examples:
-  python3 src/fetch_topo.py --location mt_hood --dataset USGS1m --radius 1.0
-  python3 src/fetch_topo.py --location mt_hood --dataset USGS10m --radius 2.0
+  python3 python/fetch_topo.py --location mt_hood --dataset USGS1m --radius 1.0
+  python3 python/fetch_topo.py --location mt_hood --dataset USGS10m --radius 2.0
         """
     )
     
@@ -217,6 +217,6 @@ Examples:
     if success:
         resolution = get_resolution_label(args.dataset)
         print(f"\n✓ Done! Next step: process the GeoTIFF with:")
-        print(f"  python3 src/process_topo.py {args.output} --location {args.location} --resolution {resolution} --radius {args.radius}")
+        print(f"  python3 python/process_topo.py {args.output} --location {args.location} --resolution {resolution} --radius {args.radius}")
     else:
         sys.exit(1)

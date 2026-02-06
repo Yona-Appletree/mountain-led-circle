@@ -46,6 +46,9 @@ describe("generateOpenSCADCode", () => {
     voronoi: {
       extensionAmount: 0.05,
     },
+    topo: {
+      enabled: false,
+    },
     visualization: {
       backgroundColor: "#ffffff",
       cellStrokeColor: "#333333",
@@ -53,6 +56,9 @@ describe("generateOpenSCADCode", () => {
       ledPointColor: "#ff0000",
       circleStrokeColor: "#000000",
       strokeWidth: 1,
+      featurePointColor: "#0066ff",
+      featureLineColor: "#0066ff80",
+      showFeatures: false,
     },
   };
 

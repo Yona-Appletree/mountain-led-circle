@@ -39,6 +39,16 @@ else
     RADIUS=${4:-1.0}
 fi
 
+# Check if virtual environment is activated (optional but recommended)
+if [ -z "$VIRTUAL_ENV" ]; then
+    if [ -d "venv" ]; then
+        echo "Note: Python virtual environment not activated."
+        echo "  Consider running: source venv/bin/activate"
+        echo "  Or run: ./setup_python.sh"
+        echo ""
+    fi
+fi
+
 # Parse arguments based on step
 if [ "$STEP" = "fetch" ] || [ "$STEP" = "all" ]; then
     
@@ -53,7 +63,7 @@ if [ "$STEP" = "fetch" ] || [ "$STEP" = "all" ]; then
     echo "  Location: $LOCATION"
     echo "  Dataset: $DATASET"
     echo "  Radius: ${RADIUS}km"
-    python3 src/fetch_topo.py --location "$LOCATION" --dataset "$DATASET" --radius "$RADIUS"
+    python3 python/fetch_topo.py --location "$LOCATION" --dataset "$DATASET" --radius "$RADIUS"
     echo ""
     
     # Generate expected output filename for next step
@@ -88,10 +98,10 @@ if [ "$STEP" = "process" ] || [ "$STEP" = "all" ]; then
         RADIUS_VAL="${BASH_REMATCH[3]}"
         echo "Step 2: Processing DEM data and generating STL model..."
         echo "  Detected: $LOCATION_NAME, ${RESOLUTION}, ${RADIUS_VAL}km radius"
-        python3 src/process_topo.py "$INPUT_FILE" --location "$LOCATION_NAME" --resolution "$RESOLUTION" --radius "$RADIUS_VAL" -s 1.0 -z 0.1
+        python3 python/process_topo.py "$INPUT_FILE" --location "$LOCATION_NAME" --resolution "$RESOLUTION" --radius "$RADIUS_VAL" -s 1.0 -z 0.1
     else
         echo "Step 2: Processing DEM data and generating STL model..."
-        python3 src/process_topo.py "$INPUT_FILE" -s 1.0 -z 0.1
+        python3 python/process_topo.py "$INPUT_FILE" -s 1.0 -z 0.1
     fi
     echo ""
     echo "✓ Complete! Check generated/ directory for STL file."
