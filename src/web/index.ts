@@ -119,31 +119,14 @@ function renderAndContinue(): void {
     }));
     
     // Get line points and snap vertices for visualization
-    let linePoints = currentSnapConfig?.enabled && snapManager
+    const linePoints = currentSnapConfig?.enabled && snapManager
       ? snapManager.getLinePoints()
       : undefined;
-    let snapVertices = currentSnapConfig?.enabled && snapManager
+    const snapVertices = currentSnapConfig?.enabled && snapManager
       ? snapManager.getVertices()
       : undefined;
     
-    // Filter line points and vertices to only those within the extended circle boundary
-    if (linePoints || snapVertices) {
-      const extendedRadius = circle.radius * (1 + state.config.voronoi.extensionAmount);
-      const extendedCircle = {
-        center: circle.center,
-        radius: extendedRadius,
-      };
-      
-      if (linePoints) {
-        linePoints = linePoints.filter(lp => pointInCircle(lp.position, extendedCircle));
-      }
-      
-      if (snapVertices) {
-        snapVertices = snapVertices.filter(v => pointInCircle(v, extendedCircle));
-      }
-    }
-    
-    // Render
+    // Render (show all points, even outside circle)
     renderer.render(
       state.config,
       currentCells,
