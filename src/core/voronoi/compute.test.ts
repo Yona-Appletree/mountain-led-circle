@@ -9,7 +9,7 @@ describe("computeVoronoi", () => {
         { channel: 0, ring: 0, center: [0, 0] },
       ];
 
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
 
       expect(cells).toHaveLength(1);
       expect(cells[0].siteIndex).toBe(0);
@@ -24,7 +24,7 @@ describe("computeVoronoi", () => {
         { channel: 1, ring: 0, center: [0.5, 0] },
       ];
 
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
 
       expect(cells).toHaveLength(2);
       expect(cells[0].siteIndex).toBe(0);
@@ -42,7 +42,7 @@ describe("computeVoronoi", () => {
         { channel: 2, ring: 0, center: [0.5, -0.5] },
       ];
 
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
 
       expect(cells).toHaveLength(3);
       expect(cells[0].siteIndex).toBe(0);
@@ -65,7 +65,7 @@ describe("computeVoronoi", () => {
         { channel: 3, ring: 0, center: [0.5, 0.5] },
       ];
 
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
 
       expect(cells).toHaveLength(4);
       
@@ -92,7 +92,7 @@ describe("computeVoronoi", () => {
         });
       }
 
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
 
       expect(cells).toHaveLength(8);
       
@@ -106,7 +106,7 @@ describe("computeVoronoi", () => {
   describe("edge cases", () => {
     it("should handle empty array", () => {
       const points: LEDPoint[] = [];
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
       expect(cells).toHaveLength(0);
     });
 
@@ -117,7 +117,7 @@ describe("computeVoronoi", () => {
         { channel: 2, ring: 0, center: [0.5, 0] },
       ];
 
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
       expect(cells.length).toBeGreaterThan(0);
     });
 
@@ -132,7 +132,7 @@ describe("computeVoronoi", () => {
         });
       }
 
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
       expect(cells).toHaveLength(20);
     });
   });
@@ -145,7 +145,7 @@ describe("computeVoronoi", () => {
         { channel: 2, ring: 0, center: [0, 0.5] },
       ];
 
-      const cells = computeVoronoi(points);
+      const { cells } = computeVoronoi(points);
 
       for (const cell of cells) {
         expect(cell.polygon.length).toBeGreaterThan(2);

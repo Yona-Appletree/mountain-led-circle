@@ -7,20 +7,25 @@ export interface VoronoiCell {
   siteIndex: number; // Index into original points array
 }
 
+export interface VoronoiResult {
+  cells: VoronoiCell[];
+  vertices: Point2D[]; // True Voronoi vertices (circumcenters where 3+ cells meet)
+}
+
 /**
  * Compute Voronoi diagram from LED points, optionally with constraint points.
  * Constraint points influence the Voronoi pattern but their cells are filtered out.
  * 
  * @param ledPoints - LED center points
  * @param constraintPoints - Optional constraint points to influence Voronoi pattern
- * @returns Voronoi cells for LED points only (constraint cells filtered out)
+ * @returns Voronoi cells and vertices for LED points only (constraint cells filtered out)
  */
 export function computeVoronoi(
   ledPoints: LEDPoint[],
   constraintPoints?: Point2D[]
-): VoronoiCell[] {
+): VoronoiResult {
   if (ledPoints.length === 0) {
-    return [];
+    return { cells: [], vertices: [] };
   }
 
   // Combine LED points and constraint points
@@ -35,15 +40,15 @@ export function computeVoronoi(
   }
 
   if (allPoints.length === 0) {
-    return [];
+    return { cells: [], vertices: [] };
   }
 
   if (allPoints.length === 1) {
     // Single point - return a large cell around it
     const point = ledPoints[0].center;
     const bounds = 2.0; // Large bounds for [-1, 1] space
-    return [
-      {
+    return {
+      cells: [{
         polygon: [
           [point[0] - bounds, point[1] - bounds],
           [point[0] + bounds, point[1] - bounds],
@@ -51,8 +56,9 @@ export function computeVoronoi(
           [point[0] - bounds, point[1] + bounds],
         ],
         siteIndex: 0,
-      },
-    ];
+      }],
+      vertices: [], // No vertices for single point
+    };
   }
 
   // Create Delaunay triangulation from all points
@@ -82,7 +88,19 @@ export function computeVoronoi(
     }
   }
 
-  return cells;
+  // Extract Voronoi vertices (circumcenters) - these are the true intersection points
+  const circumcenters = voronoi.circumcenters;
+  const vertices: Point2D[] = [];
+  for (let i = 0; i < circumcenters.length; i += 2) {
+    const x = circumcenters[i];
+    const y = circumcenters[i + 1];
+    // Filter out infinite or invalid coordinates
+    if (isFinite(x) && isFinite(y)) {
+      vertices.push([x, y]);
+    }
+  }
+
+  return { cells, vertices };
 }
 
 /**

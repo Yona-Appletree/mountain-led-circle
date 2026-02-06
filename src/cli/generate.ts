@@ -21,7 +21,8 @@ export async function generateOpenSCADFiles(
   const ledPoints = generateLEDPoints(config.ring);
   
   // 2. Compute Voronoi
-  const voronoiCells = computeVoronoi(ledPoints);
+  const voronoiResult = computeVoronoi(ledPoints);
+  const voronoiCells = voronoiResult.cells;
   
   // 3. Clip to circle
   const circle = {

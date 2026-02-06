@@ -35,7 +35,8 @@ const renderer = createPreviewRenderer(canvas);
 // Snap simulation manager for incremental execution
 const snapManager = new SnapManager(16); // ~60fps, 16ms per frame
 let animationFrameId: number | null = null;
-let currentVoronoiCells: ReturnType<typeof computeVoronoi> | null = null;
+let currentVoronoiCells: ReturnType<typeof computeVoronoi>["cells"] | null = null;
+let currentVoronoiVertices: ReturnType<typeof computeVoronoi>["vertices"] = [];
 let currentFeaturePoints: ReturnType<typeof extractConstraintPoints>["points"] = [];
 let currentSnapConfig: ReturnType<typeof getDefaultSnapConfig> | null = null;
 
@@ -117,7 +118,7 @@ function renderAndContinue(): void {
     }));
     
     // Render
-    renderer.render(state.config, currentCells);
+    renderer.render(state.config, currentCells, currentVoronoiVertices);
     
     // Continue simulation if needed
     if (currentSnapConfig?.enabled && snapManager && !snapManager.isComplete()) {
@@ -143,7 +144,9 @@ async function updatePreview(newConfig: Config) {
     const ledPoints = generateLEDPoints(configWithTopo.ring);
     
     // 2. Compute Voronoi (without constraint points - we'll use force simulation instead)
-    currentVoronoiCells = computeVoronoi(ledPoints);
+    const voronoiResult = computeVoronoi(ledPoints);
+    currentVoronoiCells = voronoiResult.cells;
+    currentVoronoiVertices = voronoiResult.vertices;
     
     // 3. Initialize snap simulation if enabled
     if (configWithTopo.topo.snap?.enabled) {

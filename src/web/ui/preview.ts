@@ -1,11 +1,12 @@
 import type { Config } from "../../core/types/config";
 import type { Cell } from "../../core/types/cell";
 import type { TopoFeature } from "../../core/topo/types";
+import type { Point2D } from "../../core/types/point";
 import { getFeatureLines } from "../../core/topo/load";
 
 export interface PreviewRenderer {
   canvas: HTMLCanvasElement;
-  render(config: Config, cells: Cell[]): void;
+  render(config: Config, cells: Cell[], voronoiVertices?: Point2D[]): void;
   setTopoFeature(feature: TopoFeature | null): void;
 }
 
@@ -19,7 +20,7 @@ export function createPreviewRenderer(canvas: HTMLCanvasElement): PreviewRendere
 
   return {
     canvas,
-    render(config: Config, cells: Cell[]) {
+    render(config: Config, cells: Cell[], voronoiVertices?: Point2D[]) {
       // Clear canvas
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -61,6 +62,9 @@ export function createPreviewRenderer(canvas: HTMLCanvasElement): PreviewRendere
       for (const cell of cells) {
         drawPolygon(ctx, cell.polygon, centerX, centerY, scale, config);
       }
+
+      // Draw vertex points with indices (for debugging)
+      drawVertices(ctx, voronoiVertices || [], centerX, centerY, scale);
 
       // Draw LED points
       ctx.fillStyle = config.visualization.ledPointColor;
@@ -145,6 +149,46 @@ function transformPoint(
   ];
 }
 
+/**
+ * Draws Voronoi vertices (true intersection points from circumcenters).
+ */
+function drawVertices(
+  ctx: CanvasRenderingContext2D,
+  vertices: Point2D[],
+  centerX: number,
+  centerY: number,
+  scale: number
+): void {
+  if (vertices.length === 0) return;
+
+  ctx.fillStyle = "#ff0000"; // Red for vertices
+  ctx.strokeStyle = "#000000";
+  ctx.lineWidth = 1;
+  ctx.font = "10px monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (let i = 0; i < vertices.length; i++) {
+    const vertex = vertices[i];
+    const [x, y] = transformPoint(vertex, centerX, centerY, scale);
+    
+    // Draw circle for vertex
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+    
+    // Show index
+    const indicesText = i.toString();
+    
+    // Draw text with background for readability
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x - 10, y - 8, 20, 12);
+    ctx.fillStyle = "#000000";
+    ctx.fillText(indicesText, x, y);
+  }
+}
+
 function drawPolygon(
   ctx: CanvasRenderingContext2D,
   polygon: [number, number][],
@@ -174,3 +218,4 @@ function drawPolygon(
   ctx.lineWidth = config.visualization.strokeWidth;
   ctx.stroke();
 }
+
