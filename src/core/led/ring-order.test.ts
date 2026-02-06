@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { RingOrder } from "../../../src/core/led/ring-order";
+import type { RingOrder } from "./ring-order";
 
 describe("RingOrder", () => {
   it("should accept InnerFirst", () => {

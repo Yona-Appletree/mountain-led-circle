@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { readParams } from "../../src/cli/read-params";
+import { readParams } from "./read-params";
 import { writeFile, unlink } from "fs/promises";
 import { existsSync } from "fs";
-import type { Config } from "../../src/core/types/config";
-import { exportToJSON } from "../../src/core/export/json";
-import type { Cell } from "../../src/core/types/cell";
+import type { Config } from "../core/types/config";
+import { exportToJSON } from "../core/export/json";
+import type { Cell } from "../core/types/cell";
 
 describe("readParams", () => {
   const testFile = "test-params.json";

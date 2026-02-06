@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { distance, angle, midpoint } from "../../../src/core/geometry/point";
+import { distance, angle, midpoint } from "./point";
 
 describe("Point utilities", () => {
   describe("distance", () => {

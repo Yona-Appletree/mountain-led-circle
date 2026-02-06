@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { exportToJSON } from "../../../src/core/export/json";
-import type { Config } from "../../../src/core/types/config";
-import type { Cell } from "../../../src/core/types/cell";
+import { exportToJSON } from "./json";
+import type { Config } from "../types/config";
+import type { Cell } from "../types/cell";
 
 describe("exportToJSON", () => {
   it("should export config and cells to JSON", () => {

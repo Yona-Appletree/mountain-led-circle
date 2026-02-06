@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { centroid, area, isConvex } from "../../../src/core/geometry/polygon";
-import type { Point2D } from "../../../src/core/types/point";
+import { centroid, area, isConvex } from "./polygon";
+import type { Point2D } from "../types/point";
 
 describe("Polygon utilities", () => {
   describe("centroid", () => {

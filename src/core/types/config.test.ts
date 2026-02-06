@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import type { Config, RingConfig, VoronoiConfig, VisualizationConfig } from "../../../src/core/types/config";
-import type { RingOrder } from "../../../src/core/led/ring-order";
+import type { Config, RingConfig, VoronoiConfig, VisualizationConfig } from "./config";
+import type { RingOrder } from "../led/ring-order";
 
 describe("Config types", () => {
   it("should define RingConfig with all required fields", () => {

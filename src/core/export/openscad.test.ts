@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { generateOpenSCADCode, convertToMM } from "../../../src/core/export/openscad";
-import type { Config } from "../../../src/core/types/config";
-import type { Cell } from "../../../src/core/types/cell";
+import { generateOpenSCADCode, convertToMM } from "./openscad";
+import type { Config } from "../types/config";
+import type { Cell } from "../types/cell";
 
 describe("convertToMM", () => {
   it("should convert point from [-1, 1] to mm", () => {

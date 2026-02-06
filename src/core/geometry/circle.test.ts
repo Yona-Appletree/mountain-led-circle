@@ -4,7 +4,7 @@ import {
   pointOnCircle,
   circleLineIntersection,
   type Circle,
-} from "../../../src/core/geometry/circle";
+} from "./circle";
 
 describe("Circle utilities", () => {
   const circle: Circle = { center: [0, 0], radius: 1 };

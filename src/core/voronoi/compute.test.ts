@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { computeVoronoi } from "../../../src/core/voronoi/compute";
-import type { LEDPoint } from "../../../src/core/led/led-point";
+import { computeVoronoi } from "./compute";
+import type { LEDPoint } from "../led/led-point";
 
 describe("computeVoronoi", () => {
   describe("single point", () => {

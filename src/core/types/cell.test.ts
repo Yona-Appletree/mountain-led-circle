@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { Cell } from "../../../src/core/types/cell";
+import type { Cell } from "./cell";
 
 describe("Cell type", () => {
   it("should define Cell with all required fields", () => {

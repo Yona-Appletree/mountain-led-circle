@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { Point2D } from "../../../src/core/types/point";
+import type { Point2D } from "./point";
 
 describe("Point2D", () => {
   it("should be a tuple type", () => {

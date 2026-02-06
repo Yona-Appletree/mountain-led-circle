@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { generateLEDPoints } from "../../../src/core/led/generate-points";
-import type { RingConfig } from "../../../src/core/types/config";
+import { generateLEDPoints } from "./generate-points";
+import type { RingConfig } from "../types/config";
 
 describe("generateLEDPoints", () => {
   describe("single ring at center", () => {

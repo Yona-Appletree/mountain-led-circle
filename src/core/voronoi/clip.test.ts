@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { clipCellsToCircle } from "../../../src/core/voronoi/clip";
-import type { VoronoiCell } from "../../../src/core/voronoi/compute";
-import type { Circle } from "../../../src/core/geometry/circle";
+import { clipCellsToCircle } from "./clip";
+import type { VoronoiCell } from "./compute";
+import type { Circle } from "../geometry/circle";
 
 describe("clipCellsToCircle", () => {
   const circle: Circle = { center: [0, 0], radius: 1.0 };
