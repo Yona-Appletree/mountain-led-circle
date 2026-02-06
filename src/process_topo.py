@@ -224,15 +224,41 @@ def generate_stl(elevation_data, output_file='generated/mt_hood_model.stl',
     print(f"  Model size: {cols * scale_factor:.1f} x {rows * scale_factor:.1f} x {(max_elevation - min_elevation) * height_scale:.1f} mm")
     print(f"  File size: {os.path.getsize(output_file) / 1024:.1f} KB")
 
+def generate_output_filename(input_file, location=None, resolution=None, radius=None):
+    """Generate output filename from input filename or parameters."""
+    # If output filename can be inferred from input filename
+    if location and resolution and radius:
+        # Extract resolution number (e.g., "30m" -> "30")
+        resolution_num = resolution.replace('m', '')
+        filename = f"{location}_{resolution_num}m_r{radius:.1f}km.stl"
+        return os.path.join('generated', filename)
+    
+    # Otherwise, try to extract from input filename
+    # Input format: location_resolution_rX.Xkm.tif
+    base_name = os.path.basename(input_file)
+    if base_name.endswith('.tif'):
+        stl_name = base_name.replace('.tif', '.stl')
+        return os.path.join('generated', stl_name)
+    
+    # Fallback
+    return 'generated/model.stl'
+
 if __name__ == '__main__':
     import argparse
     import os
+    import re
     
     parser = argparse.ArgumentParser(description='Process DEM GeoTIFF and generate STL model')
     parser.add_argument('input_file', default='data/mt_hood_dem.tif', nargs='?',
                         help='Input GeoTIFF file (default: data/mt_hood_dem.tif)')
-    parser.add_argument('-o', '--output', default='generated/mt_hood_model.stl',
-                        help='Output STL file (default: generated/mt_hood_model.stl)')
+    parser.add_argument('-o', '--output', default=None,
+                        help='Output STL file (default: auto-generated from input filename or location/resolution/radius)')
+    parser.add_argument('--location', default=None,
+                        help='Location name (for filename generation)')
+    parser.add_argument('--resolution', default=None,
+                        help='Resolution label (e.g., "30m", "10m", "1m") (for filename generation)')
+    parser.add_argument('--radius', type=float, default=None,
+                        help='Radius in km (for filename generation)')
     parser.add_argument('-s', '--scale', type=float, default=1.0,
                         help='X/Y scale factor: mm per meter (default: 1.0)')
     parser.add_argument('-z', '--height-scale', type=float, default=0.1,
@@ -241,6 +267,10 @@ if __name__ == '__main__':
                         help='Simplify mesh by taking every Nth point (default: 1)')
     
     args = parser.parse_args()
+    
+    # Generate output filename if not provided
+    if args.output is None:
+        args.output = generate_output_filename(args.input_file, args.location, args.resolution, args.radius)
     
     print(f"Reading GeoTIFF: {args.input_file}")
     elevation_data, geotransform, no_data = read_geotiff(args.input_file)

@@ -1,0 +1,112 @@
+import type { Config } from "../../core/types/config";
+import type { Cell } from "../../core/types/cell";
+
+export interface PreviewRenderer {
+  canvas: HTMLCanvasElement;
+  render(config: Config, cells: Cell[]): void;
+}
+
+export function createPreviewRenderer(canvas: HTMLCanvasElement): PreviewRenderer {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not get 2D context");
+  }
+
+  return {
+    canvas,
+    render(config: Config, cells: Cell[]) {
+      // Clear canvas
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Set up coordinate transformation ([-1, 1] to canvas pixels)
+      const centerX = canvas.width / 2;
+      const centerY = canvas.height / 2;
+      const scale = Math.min(canvas.width, canvas.height) / 2.2; // Leave some margin
+
+      // Draw background
+      ctx.fillStyle = config.visualization.backgroundColor;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Draw circle boundary
+      ctx.strokeStyle = config.visualization.circleStrokeColor;
+      ctx.lineWidth = config.visualization.strokeWidth;
+      ctx.beginPath();
+      ctx.arc(
+        centerX,
+        centerY,
+        (config.ring.diameter / 2) * scale,
+        0,
+        2 * Math.PI
+      );
+      ctx.stroke();
+
+      // Draw extended circle boundary (if extension > 0)
+      if (config.voronoi.extensionAmount > 0) {
+        const extendedRadius = (config.ring.diameter / 2) * (1 + config.voronoi.extensionAmount) * scale;
+        ctx.strokeStyle = config.visualization.circleStrokeColor;
+        ctx.lineWidth = config.visualization.strokeWidth * 0.5;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, extendedRadius, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Draw Voronoi cells
+      for (const cell of cells) {
+        drawPolygon(ctx, cell.polygon, centerX, centerY, scale, config);
+      }
+
+      // Draw LED points
+      ctx.fillStyle = config.visualization.ledPointColor;
+      for (const cell of cells) {
+        const point = transformPoint(cell.centroid, centerX, centerY, scale);
+        ctx.beginPath();
+        ctx.arc(point[0], point[1], 3, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    },
+  };
+}
+
+function transformPoint(
+  point: [number, number],
+  centerX: number,
+  centerY: number,
+  scale: number
+): [number, number] {
+  return [
+    centerX + point[0] * scale,
+    centerY - point[1] * scale, // Flip Y axis
+  ];
+}
+
+function drawPolygon(
+  ctx: CanvasRenderingContext2D,
+  polygon: [number, number][],
+  centerX: number,
+  centerY: number,
+  scale: number,
+  config: Config
+): void {
+  if (polygon.length < 2) {
+    return;
+  }
+
+  // Draw filled polygon
+  ctx.fillStyle = config.visualization.cellFillColor;
+  ctx.beginPath();
+  const firstPoint = transformPoint(polygon[0], centerX, centerY, scale);
+  ctx.moveTo(firstPoint[0], firstPoint[1]);
+  for (let i = 1; i < polygon.length; i++) {
+    const point = transformPoint(polygon[i], centerX, centerY, scale);
+    ctx.lineTo(point[0], point[1]);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Draw stroke
+  ctx.strokeStyle = config.visualization.cellStrokeColor;
+  ctx.lineWidth = config.visualization.strokeWidth;
+  ctx.stroke();
+}

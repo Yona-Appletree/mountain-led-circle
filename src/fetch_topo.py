@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Fetch topographic data from OpenTopography API for Mount Hood
-and generate OpenSCAD 3D model code.
+Fetch topographic data from OpenTopography API for various locations.
 
 Available resolutions:
   Global datasets (via /globaldem):
@@ -22,43 +21,40 @@ import requests
 import numpy as np
 import argparse
 
-# Mount Hood summit coordinates
-MT_HOOD_LAT = 45.3736
-MT_HOOD_LON = -121.6959
+# Location database: name -> (latitude, longitude)
+LOCATIONS = {
+    'mt_hood': (45.3736, -121.6959),
+    # Add more locations here as needed
+    # 'example': (lat, lon),
+}
 
-# 1km radius in degrees (approximately)
-# 1 degree latitude ≈ 111 km
-# 1 degree longitude ≈ 111 km * cos(latitude)
-KM_TO_DEG_LAT = 1.0 / 111.0
-KM_TO_DEG_LON = 1.0 / (111.0 * np.cos(np.radians(MT_HOOD_LAT)))
-
-RADIUS_KM = 1.0
-
-# Calculate bounding box
-south = MT_HOOD_LAT - (RADIUS_KM * KM_TO_DEG_LAT)
-north = MT_HOOD_LAT + (RADIUS_KM * KM_TO_DEG_LAT)
-west = MT_HOOD_LON - (RADIUS_KM * KM_TO_DEG_LON)
-east = MT_HOOD_LON + (RADIUS_KM * KM_TO_DEG_LON)
-
-# Get API key from environment
-api_key = os.environ.get('OPEN_TOPO_API_KEY')
-if not api_key:
-    print("Error: OPEN_TOPO_API_KEY environment variable not set")
-    sys.exit(1)
-
-def fetch_global_dem(demtype, south, north, west, east, api_key, output_file):
-    """Fetch global DEM data."""
-    base_url = "https://portal.opentopography.org/API/globaldem"
-    
+def get_resolution_label(dataset_name):
+    """Get resolution label for a dataset."""
     resolutions = {
         'SRTMGL1': '30m',
         'SRTMGL3': '90m',
         'AW3D30': '30m',
         'COP30': '30m',
         'NASADEM': '30m',
+        'USGS30m': '30m',
+        'USGS10m': '10m',
+        'USGS1m': '1m',
     }
+    return resolutions.get(dataset_name, 'unknown')
+
+def generate_filename(location_name, dataset_name, radius_km):
+    """Generate filename with location, resolution, and radius."""
+    resolution = get_resolution_label(dataset_name)
+    # Remove 'm' from resolution for filename (e.g., '30m' -> '30')
+    resolution_num = resolution.replace('m', '')
+    filename = f"{location_name}_{resolution_num}m_r{radius_km:.1f}km.tif"
+    return os.path.join('data', filename)
+
+def fetch_global_dem(demtype, south, north, west, east, api_key, output_file):
+    """Fetch global DEM data."""
+    base_url = "https://portal.opentopography.org/API/globaldem"
     
-    resolution = resolutions.get(demtype, 'unknown')
+    resolution = get_resolution_label(demtype)
     
     params = {
         'demtype': demtype,
@@ -77,13 +73,7 @@ def fetch_usgs_dem(dataset_name, south, north, west, east, api_key, output_file)
     """Fetch USGS DEM data (US locations only, higher resolution available)."""
     base_url = "https://portal.opentopography.org/API/usgsdem"
     
-    resolutions = {
-        'USGS30m': '30m (~1 arc-second)',
-        'USGS10m': '10m (~1/3 arc-second)',
-        'USGS1m': '1m (academic users only)',
-    }
-    
-    resolution = resolutions.get(dataset_name, 'unknown')
+    resolution = get_resolution_label(dataset_name)
     
     params = {
         'datasetName': dataset_name,
@@ -117,16 +107,37 @@ def fetch_dem(base_url, params, output_file):
         print(f"✓ Downloaded DEM data to {output_file}")
         print(f"  File size: {file_size_kb:.1f} KB")
         return True
+    elif response.status_code == 204:
+        print(f"✗ Error: No data available (status 204)")
+        print(f"  This could mean:")
+        print(f"    - The requested resolution/data is not available for this location")
+        print(f"    - The bounding box area has no coverage")
+        print(f"    - For USGS1m: Your API key may not have academic access, or data doesn't exist")
+        print(f"  Try:")
+        print(f"    - A different resolution (e.g., USGS10m)")
+        print(f"    - A larger radius")
+        print(f"    - Verifying your API key has academic access at https://portal.opentopography.org/myOpenTopo")
+        return False
+    elif response.status_code == 401:
+        print(f"✗ Error: Unauthorized (status 401)")
+        print(f"  Your API key may be invalid or not have access to this dataset")
+        print(f"  Verify your API key at https://portal.opentopography.org/myOpenTopo")
+        return False
     else:
         print(f"✗ Error: API request failed with status {response.status_code}")
-        print(f"  Response: {response.text}")
+        print(f"  Response headers: {dict(response.headers)}")
+        if response.text:
+            print(f"  Response body: {response.text[:500]}")
         return False
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
-        description='Fetch DEM data from OpenTopography API for Mount Hood',
+        description='Fetch DEM data from OpenTopography API',
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
+        epilog=f"""
+Available locations:
+  {', '.join(LOCATIONS.keys())}
+
 Available datasets:
   Global (30m max):
     SRTMGL1  - 30m resolution (default)
@@ -140,31 +151,56 @@ Available datasets:
     USGS1m   - 1m resolution (academic users only)
 
 Examples:
-  python3 fetch_topo.py                    # Use SRTMGL1 (30m)
-  python3 fetch_topo.py --dataset USGS10m  # Use USGS 10m (3x better!)
-  python3 fetch_topo.py --dataset USGS1m   # Use USGS 1m (30x better, if academic)
+  python3 src/fetch_topo.py --location mt_hood --dataset USGS1m --radius 1.0
+  python3 src/fetch_topo.py --location mt_hood --dataset USGS10m --radius 2.0
         """
     )
     
+    parser.add_argument('--location', '-l', default='mt_hood',
+                        choices=list(LOCATIONS.keys()),
+                        help=f'Location name (default: mt_hood). Available: {", ".join(LOCATIONS.keys())}')
     parser.add_argument('--dataset', '-d', default='SRTMGL1',
                         choices=['SRTMGL1', 'SRTMGL3', 'AW3D30', 'COP30', 'NASADEM',
                                 'USGS30m', 'USGS10m', 'USGS1m'],
                         help='Dataset to fetch (default: SRTMGL1)')
-    parser.add_argument('-o', '--output', default='data/mt_hood_dem.tif',
-                        help='Output GeoTIFF file (default: data/mt_hood_dem.tif)')
+    parser.add_argument('-o', '--output', default=None,
+                        help='Output GeoTIFF file (default: auto-generated from location/resolution/radius)')
     parser.add_argument('--radius', type=float, default=1.0,
-                        help='Radius in km around Mount Hood (default: 1.0)')
+                        help='Radius in km around location (default: 1.0)')
     
     args = parser.parse_args()
     
-    # Recalculate bounding box if radius changed
-    if args.radius != RADIUS_KM:
-        south = MT_HOOD_LAT - (args.radius * KM_TO_DEG_LAT)
-        north = MT_HOOD_LAT + (args.radius * KM_TO_DEG_LAT)
-        west = MT_HOOD_LON - (args.radius * KM_TO_DEG_LON)
-        east = MT_HOOD_LON + (args.radius * KM_TO_DEG_LON)
+    # Get location coordinates
+    if args.location not in LOCATIONS:
+        print(f"Error: Unknown location '{args.location}'")
+        print(f"Available locations: {', '.join(LOCATIONS.keys())}")
+        sys.exit(1)
     
-    print(f"Mount Hood coordinates: {MT_HOOD_LAT}, {MT_HOOD_LON}")
+    lat, lon = LOCATIONS[args.location]
+    
+    # Generate filename if not provided
+    if args.output is None:
+        args.output = generate_filename(args.location, args.dataset, args.radius)
+    
+    # Calculate bounding box
+    # 1 degree latitude ≈ 111 km
+    # 1 degree longitude ≈ 111 km * cos(latitude)
+    km_to_deg_lat = 1.0 / 111.0
+    km_to_deg_lon = 1.0 / (111.0 * np.cos(np.radians(lat)))
+    
+    south = lat - (args.radius * km_to_deg_lat)
+    north = lat + (args.radius * km_to_deg_lat)
+    west = lon - (args.radius * km_to_deg_lon)
+    east = lon + (args.radius * km_to_deg_lon)
+    
+    # Get API key from environment
+    api_key = os.environ.get('OPEN_TOPO_API_KEY')
+    if not api_key:
+        print("Error: OPEN_TOPO_API_KEY environment variable not set")
+        sys.exit(1)
+    
+    print(f"Location: {args.location}")
+    print(f"Coordinates: {lat}, {lon}")
     print(f"Bounding box ({args.radius}km radius):")
     print(f"  South: {south:.6f}")
     print(f"  North: {north:.6f}")
@@ -179,7 +215,8 @@ Examples:
         success = fetch_global_dem(args.dataset, south, north, west, east, api_key, args.output)
     
     if success:
+        resolution = get_resolution_label(args.dataset)
         print(f"\n✓ Done! Next step: process the GeoTIFF with:")
-        print(f"  python3 src/process_topo.py {args.output} -o generated/mt_hood_model.stl")
+        print(f"  python3 src/process_topo.py {args.output} --location {args.location} --resolution {resolution} --radius {args.radius}")
     else:
         sys.exit(1)
