@@ -4,10 +4,12 @@ Topographic feature extraction methods.
 
 from .base import ExtractionMethod
 from .contour import ContourExtraction
+from .ridge_valley import RidgeValleyExtraction
 
 # Registry of available extraction methods
 EXTRACTION_METHODS = {
     "contour": ContourExtraction,
+    "ridge_valley": RidgeValleyExtraction,
     # Future methods can be added here:
     # "gradient": GradientExtraction,
 }

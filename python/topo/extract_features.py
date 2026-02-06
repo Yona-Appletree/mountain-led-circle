@@ -122,26 +122,50 @@ def main():
     parser.add_argument(
         "-m", "--method",
         default="contour",
-        choices=["contour"],  # Add more as methods are implemented
+        choices=["contour", "ridge_valley"],
         help="Extraction method (default: contour)"
     )
     parser.add_argument(
         "--contour-interval",
         type=float,
         default=20.0,
-        help="Contour interval in elevation units (default: 20.0)"
+        help="Contour interval in elevation units (default: 20.0, contour method only)"
     )
     parser.add_argument(
         "--sampling-distance",
         type=float,
         default=5.0,
-        help="Sampling distance along contours in pixels (default: 5.0)"
+        help="Sampling distance along lines in pixels (default: 5.0)"
     )
     parser.add_argument(
         "--smooth",
         type=float,
-        default=1.0,
-        help="Gaussian smoothing sigma in pixels (0 to disable, default: 1.0)"
+        default=None,
+        help="Gaussian smoothing sigma in pixels (0 to disable). Default: 1.0 for contour, 2.0 for ridge_valley"
+    )
+    parser.add_argument(
+        "--flow-threshold-percentile",
+        type=float,
+        default=80.0,
+        help="Percentile threshold for valley flow accumulation (default: 80.0, ridge_valley method only)"
+    )
+    parser.add_argument(
+        "--curvature-threshold",
+        type=float,
+        default=0.01,
+        help="Minimum curvature strength to keep features (default: 0.01, ridge_valley method only)"
+    )
+    parser.add_argument(
+        "--min-length",
+        type=int,
+        default=10,
+        help="Minimum line length in pixels (default: 10, ridge_valley method only)"
+    )
+    parser.add_argument(
+        "--ridge-emphasis",
+        type=float,
+        default=1.5,
+        help="Weight multiplier for ridges vs valleys (default: 1.5, ridge_valley method only)"
     )
     
     args = parser.parse_args()
@@ -170,18 +194,42 @@ def main():
     print(f"Extracting features using method: {args.method}")
     extractor = get_extraction_method(args.method)
     
-    # Extract features
+    # Extract features with method-specific parameters
     params = {
-        "contour_interval": args.contour_interval,
         "sampling_distance": args.sampling_distance,
-        "smooth": args.smooth,
         "no_data": no_data
     }
     
+    # Set smooth default based on method
+    if args.smooth is None:
+        params["smooth"] = 2.0 if args.method == "ridge_valley" else 1.0
+    else:
+        params["smooth"] = args.smooth
+    
+    # Method-specific parameters
+    if args.method == "contour":
+        params["contour_interval"] = args.contour_interval
+    elif args.method == "ridge_valley":
+        params["flow_threshold_percentile"] = args.flow_threshold_percentile
+        params["curvature_threshold"] = args.curvature_threshold
+        params["min_length"] = args.min_length
+        params["ridge_emphasis"] = args.ridge_emphasis
+    
     features = extractor.extract(elevation_data, geotransform, params)
     
-    print(f"  Extracted {sum(len(p) for p in features['points'].values())} points")
+    total_points = sum(len(p) for p in features['points'].values())
+    print(f"  Extracted {total_points} points")
+    if args.method == "ridge_valley":
+        ridge_points = len(features['points'].get('ridge', []))
+        valley_points = len(features['points'].get('valley', []))
+        print(f"    Ridges: {ridge_points} points")
+        print(f"    Valleys: {valley_points} points")
     print(f"  Extracted {len(features['lines'])} lines")
+    if args.method == "ridge_valley":
+        ridge_lines = features['metadata'].get('total_ridge_lines', 0)
+        valley_lines = features['metadata'].get('total_valley_lines', 0)
+        print(f"    Ridges: {ridge_lines} lines")
+        print(f"    Valleys: {valley_lines} lines")
     
     # Export to JSON
     print(f"Exporting to: {args.output}")
