@@ -15,6 +15,10 @@ def compute_transform_params(
     """
     Compute transformation parameters to map world coordinates to [-1, 1] space.
     
+    The transformation fits the [-1, 1] square inside the rectangular topo bounds,
+    ensuring the entire display area is covered. Some parts of the rectangle may
+    extend beyond [-1, 1] in one dimension.
+    
     Args:
         geotransform: Rasterio Affine transform from pixel to world coordinates
         width: Image width in pixels
@@ -24,7 +28,7 @@ def compute_transform_params(
         Dictionary with:
             - bounds: [xmin, ymin, xmax, ymax] in world coordinates
             - center: [x, y] center point in world coordinates
-            - scale: Scale factor to fit within [-1, 1] preserving aspect ratio
+            - scale: Scale factor to fit [-1, 1] square inside rectangle bounds
     """
     # Get world coordinates of corners
     xmin, ymax = geotransform * (0, 0)  # Top-left
@@ -34,12 +38,13 @@ def compute_transform_params(
     center_x = (xmin + xmax) / 2.0
     center_y = (ymin + ymax) / 2.0
     
-    # Compute scale to fit within [-1, 1] preserving aspect ratio
+    # Compute scale to fit [-1, 1] square inside the rectangular bounds
+    # This ensures the entire display area is covered
     width_world = abs(xmax - xmin)
     height_world = abs(ymax - ymin)
     scale_x = 2.0 / width_world if width_world > 0 else 1.0
     scale_y = 2.0 / height_world if height_world > 0 else 1.0
-    scale = min(scale_x, scale_y)  # Use smaller scale to fit both dimensions
+    scale = max(scale_x, scale_y)  # Use larger scale so [-1, 1] square fits inside rectangle
     
     return {
         "bounds": [xmin, ymin, xmax, ymax],
