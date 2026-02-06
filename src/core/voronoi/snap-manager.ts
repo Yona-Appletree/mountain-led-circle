@@ -7,6 +7,8 @@ import {
   simulateStep,
   reconstructCells,
   createControlPoints,
+  type CanonicalEdge,
+  type CellEdge,
 } from "./snap";
 
 /**
@@ -14,10 +16,10 @@ import {
  */
 interface SnapSimulationState {
   originalCells: VoronoiCell[];
-  edges: ReturnType<typeof extractCellEdges>;
-  linePoints: ReturnType<typeof discretizeEdges>;
-  vertices: Point2D[];
-  vertexVelocities: Point2D[];
+  cellEdges: CellEdge[];
+  canonicalEdges: Map<number, CanonicalEdge>;
+  vertexMap: Map<string, Point2D>;
+  vertexVelocities: Map<string, Point2D>;
   controlPoints: Point2D[];
   config: SnapConfig;
   totalIterations: number;
@@ -49,34 +51,30 @@ export class SnapManager {
     }
 
     try {
-      // Extract edges from cells
-      const edges = extractCellEdges(cells);
+      // Extract edges and create canonical edge map
+      const { cellEdges, canonicalEdges } = extractCellEdges(cells);
       
-      // Discretize edges into particles
-      const linePoints = discretizeEdges(cells, edges, config.segmentSpacing);
+      // Discretize canonical edges into particles
+      discretizeEdges(canonicalEdges, config.segmentSpacing);
       
-      if (linePoints.length === 0) {
-        this.state = null;
-        return;
-      }
-      
-      // Collect all vertices from cells
-      const vertexMap = new Map<string, { vertex: Point2D; index: number }>();
-      const vertices: Point2D[] = [];
-      let vertexIndex = 0;
+      // Collect all vertices from cells (use consistent key format)
+      const vertexMap = new Map<string, Point2D>();
       
       for (const cell of cells) {
         for (const vertex of cell.polygon) {
-          const key = `${vertex[0]},${vertex[1]}`;
+          // Use same precision as findCanonicalVertexKey
+          const key = `${vertex[0].toFixed(10)},${vertex[1].toFixed(10)}`;
           if (!vertexMap.has(key)) {
-            vertices.push([...vertex]);
-            vertexMap.set(key, { vertex: vertices[vertices.length - 1], index: vertexIndex++ });
+            vertexMap.set(key, [...vertex]);
           }
         }
       }
       
       // Initialize vertex velocities
-      const vertexVelocities: Point2D[] = vertices.map(() => [0, 0]);
+      const vertexVelocities = new Map<string, Point2D>();
+      for (const key of vertexMap.keys()) {
+        vertexVelocities.set(key, [0, 0]);
+      }
       
       // Generate control points
       const controlPoints = createControlPoints(config.controlPointSource, {
@@ -92,9 +90,9 @@ export class SnapManager {
       
       this.state = {
         originalCells: cells,
-        edges,
-        linePoints,
-        vertices,
+        cellEdges,
+        canonicalEdges,
+        vertexMap,
         vertexVelocities,
         controlPoints: allControlPoints,
         config,
@@ -129,10 +127,8 @@ export class SnapManager {
       // Run one batch of iterations
       for (let i = 0; i < config.iterations; i++) {
         simulateStep(
-          this.state.linePoints,
-          this.state.edges,
-          this.state.originalCells,
-          this.state.vertices,
+          this.state.canonicalEdges,
+          this.state.vertexMap,
           this.state.vertexVelocities,
           this.state.controlPoints,
           config
@@ -158,11 +154,12 @@ export class SnapManager {
     }
 
     try {
-      // Reconstruct cells from line points
+      // Reconstruct cells from canonical edges (pass simulated vertex map)
       const reconstructed = reconstructCells(
-        this.state.linePoints,
         this.state.originalCells,
-        this.state.edges
+        this.state.cellEdges,
+        this.state.canonicalEdges,
+        this.state.vertexMap
       );
       
       // Validate: check if reconstruction produced valid cells

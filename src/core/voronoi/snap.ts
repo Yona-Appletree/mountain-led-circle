@@ -70,22 +70,34 @@ export function getDefaultSnapConfig(): SnapConfig {
 interface LinePoint {
   position: Point2D;
   velocity: Point2D;
-  cellIndex: number;      // Index of the parent cell
-  edgeIndex: number;      // Index of the edge within the cell
-  pointIndex: number;     // Index within the edge (0 = start, N = end)
-  restLength: number;     // Rest length to next point (for spring forces)
+  canonicalEdgeId: number;  // ID of the canonical edge this point belongs to
+  pointIndex: number;       // Index within the edge (0 = start, N = end)
+  restLength: number;       // Rest length to next point (for spring forces)
   originalPosition: Point2D;
 }
 
 /**
- * Represents an edge of a Voronoi cell.
+ * Represents an edge of a Voronoi cell (per-cell view).
  */
-interface CellEdge {
+export interface CellEdge {
   cellIndex: number;
+  canonicalEdgeId: number;  // ID of the canonical edge this cell edge references
   startVertexIndex: number;  // Index within the cell's polygon
   endVertexIndex: number;    // Index within the cell's polygon
   startPoint: Point2D;
   endPoint: Point2D;
+  isReversed: boolean;       // Whether this cell's edge direction is reversed from canonical
+}
+
+/**
+ * Represents a canonical edge (shared between cells).
+ */
+export interface CanonicalEdge {
+  id: number;
+  startPoint: Point2D;
+  endPoint: Point2D;
+  cellIndices: number[];     // Cells that share this edge
+  linePoints: LinePoint[];   // Line points for this edge (shared by all cells)
 }
 
 /**
@@ -189,10 +201,31 @@ export function createControlPoints(
 }
 
 /**
- * Extracts edges from Voronoi cells.
+ * Creates a normalized key for an edge based on its vertex coordinates.
+ * This ensures the same edge gets the same key regardless of direction.
  */
-export function extractCellEdges(cells: VoronoiCell[]): CellEdge[] {
-  const edges: CellEdge[] = [];
+function createEdgeKey(p1: Point2D, p2: Point2D): string {
+  const eps = 1e-10;
+  // Normalize: always use lexicographically smaller point first
+  const [v1, v2] = 
+    (p1[0] < p2[0] - eps || (Math.abs(p1[0] - p2[0]) < eps && p1[1] < p2[1] - eps))
+      ? [p1, p2]
+      : [p2, p1];
+  return `${v1[0].toFixed(10)},${v1[1].toFixed(10)}|${v2[0].toFixed(10)},${v2[1].toFixed(10)}`;
+}
+
+/**
+ * Extracts edges from Voronoi cells and creates canonical edge representations.
+ * Returns both the per-cell edges and the canonical edge map.
+ */
+export function extractCellEdges(cells: VoronoiCell[]): {
+  cellEdges: CellEdge[];
+  canonicalEdges: Map<number, CanonicalEdge>;
+} {
+  const cellEdges: CellEdge[] = [];
+  const canonicalEdges = new Map<number, CanonicalEdge>();
+  const edgeKeyToCanonicalId = new Map<string, number>();
+  let nextCanonicalId = 0;
   
   for (let cellIndex = 0; cellIndex < cells.length; cellIndex++) {
     const cell = cells[cellIndex];
@@ -201,55 +234,100 @@ export function extractCellEdges(cells: VoronoiCell[]): CellEdge[] {
     for (let i = 0; i < polygon.length; i++) {
       const startVertex = i;
       const endVertex = (i + 1) % polygon.length;
+      const startPoint = polygon[startVertex];
+      const endPoint = polygon[endVertex];
       
-      edges.push({
+      // Create normalized edge key
+      const edgeKey = createEdgeKey(startPoint, endPoint);
+      
+      // Check if this edge already exists as a canonical edge
+      let canonicalId: number;
+      let isReversed = false;
+      
+      if (edgeKeyToCanonicalId.has(edgeKey)) {
+        canonicalId = edgeKeyToCanonicalId.get(edgeKey)!;
+        // Check if direction is reversed
+        const canonicalEdge = canonicalEdges.get(canonicalId)!;
+        const canonicalStart = canonicalEdge.startPoint;
+        const eps = 1e-10;
+        isReversed = Math.abs(startPoint[0] - canonicalStart[0]) > eps ||
+                     Math.abs(startPoint[1] - canonicalStart[1]) > eps;
+        
+        // Add this cell to the canonical edge's cell list
+        if (!canonicalEdge.cellIndices.includes(cellIndex)) {
+          canonicalEdge.cellIndices.push(cellIndex);
+        }
+      } else {
+        // Create new canonical edge
+        canonicalId = nextCanonicalId++;
+        const canonicalEdge: CanonicalEdge = {
+          id: canonicalId,
+          startPoint: startPoint[0] < endPoint[0] - 1e-10 || 
+                     (Math.abs(startPoint[0] - endPoint[0]) < 1e-10 && startPoint[1] < endPoint[1] - 1e-10)
+                     ? startPoint : endPoint,
+          endPoint: startPoint[0] < endPoint[0] - 1e-10 || 
+                   (Math.abs(startPoint[0] - endPoint[0]) < 1e-10 && startPoint[1] < endPoint[1] - 1e-10)
+                   ? endPoint : startPoint,
+          cellIndices: [cellIndex],
+          linePoints: [],
+        };
+        canonicalEdges.set(canonicalId, canonicalEdge);
+        edgeKeyToCanonicalId.set(edgeKey, canonicalId);
+      }
+      
+      cellEdges.push({
         cellIndex,
+        canonicalEdgeId: canonicalId,
         startVertexIndex: startVertex,
         endVertexIndex: endVertex,
-        startPoint: polygon[startVertex],
-        endPoint: polygon[endVertex],
+        startPoint,
+        endPoint,
+        isReversed,
       });
     }
   }
   
-  return edges;
+  return { cellEdges, canonicalEdges };
 }
 
 /**
- * Discretizes cell edges into equally spaced points.
+ * Discretizes canonical edges into equally spaced points.
+ * Only creates line points once per canonical edge, which are then shared by all cells.
  */
 export function discretizeEdges(
-  cells: VoronoiCell[],
-  edges: CellEdge[],
+  canonicalEdges: Map<number, CanonicalEdge>,
   spacing: number
-): LinePoint[] {
-  const linePoints: LinePoint[] = [];
-  
-  for (let edgeIdx = 0; edgeIdx < edges.length; edgeIdx++) {
-    const edge = edges[edgeIdx];
-    const segLength = distance(edge.startPoint, edge.endPoint);
+): void {
+  for (const canonicalEdge of canonicalEdges.values()) {
+    // Skip if already discretized
+    if (canonicalEdge.linePoints.length > 0) {
+      continue;
+    }
+    
+    const segLength = distance(canonicalEdge.startPoint, canonicalEdge.endPoint);
     const numPoints = Math.max(1, Math.ceil(segLength / spacing));
     const restLength = segLength / numPoints;
     
+    const linePoints: LinePoint[] = [];
+    
     for (let i = 0; i <= numPoints; i++) {
       const t = i / numPoints;
-      const x = edge.startPoint[0] + t * (edge.endPoint[0] - edge.startPoint[0]);
-      const y = edge.startPoint[1] + t * (edge.endPoint[1] - edge.startPoint[1]);
+      const x = canonicalEdge.startPoint[0] + t * (canonicalEdge.endPoint[0] - canonicalEdge.startPoint[0]);
+      const y = canonicalEdge.startPoint[1] + t * (canonicalEdge.endPoint[1] - canonicalEdge.startPoint[1]);
       const position: Point2D = [x, y];
       
       linePoints.push({
         position,
         velocity: [0, 0],
-        cellIndex: edge.cellIndex,
-        edgeIndex: edgeIdx,
+        canonicalEdgeId: canonicalEdge.id,
         pointIndex: i,
         restLength: restLength,
         originalPosition: [...position] as Point2D,
       });
     }
+    
+    canonicalEdge.linePoints = linePoints;
   }
-  
-  return linePoints;
 }
 
 /**
@@ -288,43 +366,19 @@ function calculateAttractionForPosition(
  */
 function calculateSpringForce(
   linePoint: LinePoint,
-  allLinePoints: LinePoint[],
-  edges: CellEdge[],
-  cells: VoronoiCell[],
+  canonicalEdge: CanonicalEdge,
+  vertexMap: Map<string, Point2D>,
   springConstant: number
 ): Point2D {
   let force: Point2D = [0, 0];
+  const edgePoints = canonicalEdge.linePoints;
   
   // Find adjacent points on the same edge
-  for (const otherPoint of allLinePoints) {
-    if (otherPoint.edgeIndex !== linePoint.edgeIndex) continue;
-    
-    const indexDiff = Math.abs(otherPoint.pointIndex - linePoint.pointIndex);
-    if (indexDiff !== 1) continue;
-    
-    const dx = otherPoint.position[0] - linePoint.position[0];
-    const dy = otherPoint.position[1] - linePoint.position[1];
-    const currentLength = Math.sqrt(dx * dx + dy * dy);
-    
-    if (currentLength < 1e-10) continue;
-    
-    const restLength = linePoint.restLength;
-    const displacement = currentLength - restLength;
-    const magnitude = springConstant * displacement;
-    
-    force[0] += (dx / currentLength) * magnitude;
-    force[1] += (dy / currentLength) * magnitude;
-  }
-  
-  // Add spring force from vertices (endpoints of the edge)
-  const edge = edges[linePoint.edgeIndex];
-  const cell = cells[edge.cellIndex];
-  
-  // If this is the first point (pointIndex 0), connect to start vertex
-  if (linePoint.pointIndex === 0) {
-    const startVertex = cell.polygon[edge.startVertexIndex];
-    const dx = startVertex[0] - linePoint.position[0];
-    const dy = startVertex[1] - linePoint.position[1];
+  const pointIndex = linePoint.pointIndex;
+  if (pointIndex > 0) {
+    const prevPoint = edgePoints[pointIndex - 1];
+    const dx = prevPoint.position[0] - linePoint.position[0];
+    const dy = prevPoint.position[1] - linePoint.position[1];
     const currentLength = Math.sqrt(dx * dx + dy * dy);
     
     if (currentLength > 1e-10) {
@@ -337,14 +391,10 @@ function calculateSpringForce(
     }
   }
   
-  // If this is the last point, connect to end vertex
-  const pointsOnEdge = allLinePoints.filter(p => p.edgeIndex === linePoint.edgeIndex);
-  const maxPointIndex = Math.max(...pointsOnEdge.map(p => p.pointIndex));
-  
-  if (linePoint.pointIndex === maxPointIndex) {
-    const endVertex = cell.polygon[edge.endVertexIndex];
-    const dx = endVertex[0] - linePoint.position[0];
-    const dy = endVertex[1] - linePoint.position[1];
+  if (pointIndex < edgePoints.length - 1) {
+    const nextPoint = edgePoints[pointIndex + 1];
+    const dx = nextPoint.position[0] - linePoint.position[0];
+    const dy = nextPoint.position[1] - linePoint.position[1];
     const currentLength = Math.sqrt(dx * dx + dy * dy);
     
     if (currentLength > 1e-10) {
@@ -354,6 +404,49 @@ function calculateSpringForce(
       
       force[0] += (dx / currentLength) * magnitude;
       force[1] += (dy / currentLength) * magnitude;
+    }
+  }
+  
+  // Add spring force from vertices (endpoints of the edge)
+  // Find vertices that match the edge endpoints
+  const startKey = `${canonicalEdge.startPoint[0]},${canonicalEdge.startPoint[1]}`;
+  const endKey = `${canonicalEdge.endPoint[0]},${canonicalEdge.endPoint[1]}`;
+  
+  // If this is the first point (pointIndex 0), connect to start vertex
+  if (pointIndex === 0) {
+    const startVertex = vertexMap.get(startKey);
+    if (startVertex) {
+      const dx = startVertex[0] - linePoint.position[0];
+      const dy = startVertex[1] - linePoint.position[1];
+      const currentLength = Math.sqrt(dx * dx + dy * dy);
+      
+      if (currentLength > 1e-10) {
+        const restLength = linePoint.restLength;
+        const displacement = currentLength - restLength;
+        const magnitude = springConstant * displacement;
+        
+        force[0] += (dx / currentLength) * magnitude;
+        force[1] += (dy / currentLength) * magnitude;
+      }
+    }
+  }
+  
+  // If this is the last point, connect to end vertex
+  if (pointIndex === edgePoints.length - 1) {
+    const endVertex = vertexMap.get(endKey);
+    if (endVertex) {
+      const dx = endVertex[0] - linePoint.position[0];
+      const dy = endVertex[1] - linePoint.position[1];
+      const currentLength = Math.sqrt(dx * dx + dy * dy);
+      
+      if (currentLength > 1e-10) {
+        const restLength = linePoint.restLength;
+        const displacement = currentLength - restLength;
+        const magnitude = springConstant * displacement;
+        
+        force[0] += (dx / currentLength) * magnitude;
+        force[1] += (dy / currentLength) * magnitude;
+      }
     }
   }
   
@@ -361,44 +454,36 @@ function calculateSpringForce(
 }
 
 /**
- * Applies Laplacian smoothing to line points on the same edge.
+ * Applies Laplacian smoothing to line points on canonical edges.
  */
 function applyLaplacianSmoothing(
-  linePoints: LinePoint[],
-  edges: CellEdge[],
-  cells: VoronoiCell[],
+  canonicalEdges: Map<number, CanonicalEdge>,
+  vertexMap: Map<string, Point2D>,
   strength: number
 ): void {
-  const pointsByEdge = new Map<number, LinePoint[]>();
-  for (const linePoint of linePoints) {
-    if (!pointsByEdge.has(linePoint.edgeIndex)) {
-      pointsByEdge.set(linePoint.edgeIndex, []);
-    }
-    pointsByEdge.get(linePoint.edgeIndex)!.push(linePoint);
-  }
-  
-  const newPositions = new Map<LinePoint, Point2D>();
-  
-  for (const [edgeIdx, points] of pointsByEdge) {
-    const edge = edges[edgeIdx];
-    const cell = cells[edge.cellIndex];
-    const startVertex = cell.polygon[edge.startVertexIndex];
-    const endVertex = cell.polygon[edge.endVertexIndex];
+  for (const canonicalEdge of canonicalEdges.values()) {
+    const points = canonicalEdge.linePoints;
+    if (points.length === 0) continue;
     
-    const sortedPoints = [...points].sort((a, b) => a.pointIndex - b.pointIndex);
+    const startKey = `${canonicalEdge.startPoint[0]},${canonicalEdge.startPoint[1]}`;
+    const endKey = `${canonicalEdge.endPoint[0]},${canonicalEdge.endPoint[1]}`;
+    const startVertex = vertexMap.get(startKey);
+    const endVertex = vertexMap.get(endKey);
     
-    for (let i = 0; i < sortedPoints.length; i++) {
-      const point = sortedPoints[i];
+    const newPositions: Point2D[] = [];
+    
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i];
       const currentPos = point.position;
       
-      const prevPoint = i > 0 ? sortedPoints[i - 1] : null;
-      const nextPoint = i < sortedPoints.length - 1 ? sortedPoints[i + 1] : null;
+      const prevPoint = i > 0 ? points[i - 1] : null;
+      const nextPoint = i < points.length - 1 ? points[i + 1] : null;
       
-      const isFirstPoint = point.pointIndex === 0;
-      const isLastPoint = point.pointIndex === sortedPoints[sortedPoints.length - 1].pointIndex;
+      const isFirstPoint = i === 0;
+      const isLastPoint = i === points.length - 1;
       
       if (!prevPoint && !nextPoint) {
-        newPositions.set(point, [...currentPos] as Point2D);
+        newPositions.push([...currentPos] as Point2D);
         continue;
       }
       
@@ -406,7 +491,7 @@ function applyLaplacianSmoothing(
       let avgY = 0;
       let neighborCount = 0;
       
-      if (isFirstPoint) {
+      if (isFirstPoint && startVertex) {
         avgX += startVertex[0];
         avgY += startVertex[1];
         neighborCount++;
@@ -424,7 +509,7 @@ function applyLaplacianSmoothing(
         neighborCount++;
       }
       
-      if (isLastPoint) {
+      if (isLastPoint && endVertex) {
         avgX += endVertex[0];
         avgY += endVertex[1];
         neighborCount++;
@@ -436,13 +521,14 @@ function applyLaplacianSmoothing(
       const newX = currentPos[0] * (1 - strength) + avgX * strength;
       const newY = currentPos[1] * (1 - strength) + avgY * strength;
       
-      newPositions.set(point, [newX, newY]);
+      newPositions.push([newX, newY]);
     }
-  }
-  
-  for (const [point, newPos] of newPositions) {
-    point.position[0] = newPos[0];
-    point.position[1] = newPos[1];
+    
+    // Apply new positions
+    for (let i = 0; i < points.length; i++) {
+      points[i].position[0] = newPositions[i][0];
+      points[i].position[1] = newPositions[i][1];
+    }
   }
 }
 
@@ -450,66 +536,68 @@ function applyLaplacianSmoothing(
  * Runs one iteration of the force simulation.
  */
 export function simulateStep(
-  linePoints: LinePoint[],
-  edges: CellEdge[],
-  cells: VoronoiCell[],
-  vertices: Point2D[],
-  vertexVelocities: Point2D[],
+  canonicalEdges: Map<number, CanonicalEdge>,
+  vertexMap: Map<string, Point2D>,
+  vertexVelocities: Map<string, Point2D>,
   controlPoints: Point2D[],
   config: SnapConfig
 ): void {
   const timestep = 0.1;
   
-  // Update line points
-  for (const linePoint of linePoints) {
-    const attractionForce = calculateAttractionForPosition(
-      linePoint.position,
-      controlPoints,
-      config.attractionStrength
-    );
-    
-    const springForce = config.springEnabled
-      ? calculateSpringForce(
-          linePoint,
-          linePoints,
-          edges,
-          cells,
-          config.springStrength
-        )
-      : [0, 0] as Point2D;
-    
-    const totalForce: Point2D = [
-      attractionForce[0] + springForce[0],
-      attractionForce[1] + springForce[1],
-    ];
-    
-    const scaledForce: Point2D = [
-      totalForce[0] * timestep,
-      totalForce[1] * timestep,
-    ];
-    
-    linePoint.velocity[0] = linePoint.velocity[0] * config.damping + scaledForce[0];
-    linePoint.velocity[1] = linePoint.velocity[1] * config.damping + scaledForce[1];
-    
-    const velMag = Math.sqrt(
-      linePoint.velocity[0] ** 2 + linePoint.velocity[1] ** 2
-    );
-    const maxVelocity = 0.05;
-    if (velMag > maxVelocity) {
-      const scale = maxVelocity / velMag;
-      linePoint.velocity[0] *= scale;
-      linePoint.velocity[1] *= scale;
+  // Update line points (iterate through canonical edges to avoid duplicates)
+  for (const canonicalEdge of canonicalEdges.values()) {
+    for (const linePoint of canonicalEdge.linePoints) {
+      const attractionForce = calculateAttractionForPosition(
+        linePoint.position,
+        controlPoints,
+        config.attractionStrength
+      );
+      
+      const springForce = config.springEnabled
+        ? calculateSpringForce(
+            linePoint,
+            canonicalEdge,
+            vertexMap,
+            config.springStrength
+          )
+        : [0, 0] as Point2D;
+      
+      const totalForce: Point2D = [
+        attractionForce[0] + springForce[0],
+        attractionForce[1] + springForce[1],
+      ];
+      
+      const scaledForce: Point2D = [
+        totalForce[0] * timestep,
+        totalForce[1] * timestep,
+      ];
+      
+      linePoint.velocity[0] = linePoint.velocity[0] * config.damping + scaledForce[0];
+      linePoint.velocity[1] = linePoint.velocity[1] * config.damping + scaledForce[1];
+      
+      const velMag = Math.sqrt(
+        linePoint.velocity[0] ** 2 + linePoint.velocity[1] ** 2
+      );
+      const maxVelocity = 0.05;
+      if (velMag > maxVelocity) {
+        const scale = maxVelocity / velMag;
+        linePoint.velocity[0] *= scale;
+        linePoint.velocity[1] *= scale;
+      }
+      
+      linePoint.position[0] += linePoint.velocity[0];
+      linePoint.position[1] += linePoint.velocity[1];
     }
-    
-    linePoint.position[0] += linePoint.velocity[0];
-    linePoint.position[1] += linePoint.velocity[1];
   }
   
   // Update vertices if enabled
   if (config.attractVertices) {
-    for (let i = 0; i < vertices.length; i++) {
-      const vertex = vertices[i];
-      const velocity = vertexVelocities[i];
+    for (const [key, vertex] of vertexMap) {
+      let velocity = vertexVelocities.get(key);
+      if (!velocity) {
+        velocity = [0, 0];
+        vertexVelocities.set(key, velocity);
+      }
       
       const attractionForce = calculateAttractionForPosition(
         vertex,
@@ -540,62 +628,125 @@ export function simulateStep(
   
   // Apply Laplacian smoothing if enabled
   if (config.smoothingEnabled) {
-    applyLaplacianSmoothing(linePoints, edges, cells, config.smoothingStrength);
+    applyLaplacianSmoothing(canonicalEdges, vertexMap, config.smoothingStrength);
   }
 }
 
 /**
- * Reconstructs Voronoi cells from line points.
+ * Creates or updates a canonical vertex map.
+ * Uses the provided vertexMap if available (with simulated positions), otherwise creates from edges/cells.
+ */
+function getCanonicalVertexMap(
+  originalCells: VoronoiCell[],
+  canonicalEdges: Map<number, CanonicalEdge>,
+  simulatedVertexMap?: Map<string, Point2D>
+): Map<string, Point2D> {
+  // If we have a simulated vertex map, use it (it has updated positions)
+  if (simulatedVertexMap) {
+    return simulatedVertexMap;
+  }
+  
+  // Otherwise, create from canonical edges and original cells
+  const vertexMap = new Map<string, Point2D>();
+  const eps = 1e-6;
+  
+  // Add all edge endpoints as canonical vertices
+  for (const canonicalEdge of canonicalEdges.values()) {
+    const startKey = `${canonicalEdge.startPoint[0].toFixed(10)},${canonicalEdge.startPoint[1].toFixed(10)}`;
+    const endKey = `${canonicalEdge.endPoint[0].toFixed(10)},${canonicalEdge.endPoint[1].toFixed(10)}`;
+    
+    if (!vertexMap.has(startKey)) {
+      vertexMap.set(startKey, [...canonicalEdge.startPoint]);
+    }
+    if (!vertexMap.has(endKey)) {
+      vertexMap.set(endKey, [...canonicalEdge.endPoint]);
+    }
+  }
+  
+  // Also add all original cell vertices (in case some aren't edge endpoints)
+  for (const cell of originalCells) {
+    for (const vertex of cell.polygon) {
+      const key = `${vertex[0].toFixed(10)},${vertex[1].toFixed(10)}`;
+      if (!vertexMap.has(key)) {
+        vertexMap.set(key, [...vertex]);
+      }
+    }
+  }
+  
+  return vertexMap;
+}
+
+/**
+ * Creates a consistent vertex key from coordinates.
+ */
+function createVertexKey(point: Point2D): string {
+  return `${point[0].toFixed(10)},${point[1].toFixed(10)}`;
+}
+
+/**
+ * Finds the canonical vertex key for a given point.
+ * First tries exact key match, then falls back to proximity search.
+ */
+function findCanonicalVertexKey(
+  point: Point2D,
+  vertexMap: Map<string, Point2D>,
+  eps: number = 1e-6
+): string | null {
+  // First try exact key match
+  const exactKey = createVertexKey(point);
+  if (vertexMap.has(exactKey)) {
+    return exactKey;
+  }
+  
+  // Fall back to proximity search
+  for (const [key, vertex] of vertexMap) {
+    if (Math.abs(vertex[0] - point[0]) < eps && Math.abs(vertex[1] - point[1]) < eps) {
+      return key;
+    }
+  }
+  return null;
+}
+
+/**
+ * Reconstructs Voronoi cells from canonical edges, ensuring vertices are shared.
  */
 export function reconstructCells(
-  linePoints: LinePoint[],
   originalCells: VoronoiCell[],
-  edges: CellEdge[]
+  cellEdges: CellEdge[],
+  canonicalEdges: Map<number, CanonicalEdge>,
+  simulatedVertexMap?: Map<string, Point2D>
 ): VoronoiCell[] {
   const newCells: VoronoiCell[] = [];
   
-  // Group points by cell and edge index
-  const cellEdgePoints = new Map<number, Map<number, LinePoint[]>>();
+  // Get canonical vertex map - use simulated positions if available
+  const canonicalVertexMap = getCanonicalVertexMap(originalCells, canonicalEdges, simulatedVertexMap);
   
-  for (const linePoint of linePoints) {
-    if (!cellEdgePoints.has(linePoint.cellIndex)) {
-      cellEdgePoints.set(linePoint.cellIndex, new Map());
+  // Create a map from cell index to its edges (by vertex pair)
+  const cellEdgeMap = new Map<number, Map<string, CellEdge>>();
+  for (const cellEdge of cellEdges) {
+    if (!cellEdgeMap.has(cellEdge.cellIndex)) {
+      cellEdgeMap.set(cellEdge.cellIndex, new Map());
     }
-    const edgeMap = cellEdgePoints.get(linePoint.cellIndex)!;
-    
-    if (!edgeMap.has(linePoint.edgeIndex)) {
-      edgeMap.set(linePoint.edgeIndex, []);
-    }
-    edgeMap.get(linePoint.edgeIndex)!.push(linePoint);
-  }
-  
-  // Create a map from vertex pairs to edge indices for each cell
-  const cellEdgeMap = new Map<number, Map<string, number>>();
-  for (let i = 0; i < edges.length; i++) {
-    const edge = edges[i];
-    if (!cellEdgeMap.has(edge.cellIndex)) {
-      cellEdgeMap.set(edge.cellIndex, new Map());
-    }
-    const edgeMap = cellEdgeMap.get(edge.cellIndex)!;
-    const key1 = `${edge.startVertexIndex},${edge.endVertexIndex}`;
-    const key2 = `${edge.endVertexIndex},${edge.startVertexIndex}`;
-    edgeMap.set(key1, i);
-    edgeMap.set(key2, i);
+    const edgeMap = cellEdgeMap.get(cellEdge.cellIndex)!;
+    const key1 = `${cellEdge.startVertexIndex},${cellEdge.endVertexIndex}`;
+    const key2 = `${cellEdge.endVertexIndex},${cellEdge.startVertexIndex}`;
+    edgeMap.set(key1, cellEdge);
+    edgeMap.set(key2, cellEdge);
   }
   
   // Reconstruct each cell
   for (let cellIndex = 0; cellIndex < originalCells.length; cellIndex++) {
     const originalCell = originalCells[cellIndex];
-    const edgeMap = cellEdgePoints.get(cellIndex);
+    const vertexToEdgeMap = cellEdgeMap.get(cellIndex);
     
-    if (!edgeMap) {
+    if (!vertexToEdgeMap) {
       newCells.push(originalCell);
       continue;
     }
     
     const newPolygon: Point2D[] = [];
     const originalPolygon = originalCell.polygon;
-    const vertexToEdgeMap = cellEdgeMap.get(cellIndex);
+    const eps = 1e-6;
     
     // Reconstruct polygon by following edges in order
     for (let i = 0; i < originalPolygon.length; i++) {
@@ -603,43 +754,104 @@ export function reconstructCells(
       const endVertex = (i + 1) % originalPolygon.length;
       
       // Find edge matching this vertex pair
-      let matchingEdgeIndex: number | undefined;
-      if (vertexToEdgeMap) {
-        const key = `${startVertex},${endVertex}`;
-        matchingEdgeIndex = vertexToEdgeMap.get(key);
-      }
+      const key = `${startVertex},${endVertex}`;
+      const matchingCellEdge = vertexToEdgeMap.get(key);
       
-      if (matchingEdgeIndex !== undefined) {
-        const edgePoints = edgeMap.get(matchingEdgeIndex);
-        if (edgePoints) {
-          const matchingEdge = edges[matchingEdgeIndex];
-          const sortedPoints = [...edgePoints].sort((a, b) => a.pointIndex - b.pointIndex);
-          const isReversed = Math.abs(matchingEdge.startPoint[0] - originalPolygon[startVertex][0]) > 1e-6 ||
-                            Math.abs(matchingEdge.startPoint[1] - originalPolygon[startVertex][1]) > 1e-6;
-          const pointsToAdd = isReversed ? [...sortedPoints].reverse() : sortedPoints;
+      if (matchingCellEdge) {
+        const canonicalEdge = canonicalEdges.get(matchingCellEdge.canonicalEdgeId);
+        if (canonicalEdge && canonicalEdge.linePoints.length > 0) {
+          const points = canonicalEdge.linePoints;
+          const pointsToAdd = matchingCellEdge.isReversed 
+            ? [...points].reverse() 
+            : [...points];
           
-          for (const point of pointsToAdd) {
-            if (newPolygon.length === 0 || 
-                distance(newPolygon[newPolygon.length - 1], point.position) > 1e-6) {
+          // Get canonical vertex keys for start and end (use original positions to find keys)
+          const startVertexPos = originalPolygon[startVertex];
+          const endVertexPos = originalPolygon[endVertex];
+          const startKey = findCanonicalVertexKey(startVertexPos, canonicalVertexMap, eps);
+          const endKey = findCanonicalVertexKey(endVertexPos, canonicalVertexMap, eps);
+          
+          // Add start vertex (shared reference) - only if this is the first edge or vertex changed
+          if (i === 0 || newPolygon.length === 0) {
+            // First vertex of polygon
+            if (startKey && canonicalVertexMap.has(startKey)) {
+              newPolygon.push(canonicalVertexMap.get(startKey)!);
+            } else {
+              // Fallback: use line point position
+              if (pointsToAdd.length > 0) {
+                newPolygon.push([...pointsToAdd[0].position]);
+              }
+            }
+          }
+          
+          // Add intermediate line points (skip first and last as they're vertices)
+          for (let j = 1; j < pointsToAdd.length - 1; j++) {
+            const point = pointsToAdd[j];
+            if (distance(newPolygon[newPolygon.length - 1], point.position) > eps) {
               newPolygon.push([...point.position]);
+            }
+          }
+          
+          // Add end vertex (shared reference)
+          if (endKey && canonicalVertexMap.has(endKey)) {
+            const sharedVertex = canonicalVertexMap.get(endKey)!;
+            // Only add if different from last point
+            if (distance(newPolygon[newPolygon.length - 1], sharedVertex) > eps) {
+              newPolygon.push(sharedVertex);
+            }
+          } else {
+            // Fallback: use last line point position
+            if (pointsToAdd.length > 0) {
+              const lastPoint = pointsToAdd[pointsToAdd.length - 1];
+              if (distance(newPolygon[newPolygon.length - 1], lastPoint.position) > eps) {
+                newPolygon.push([...lastPoint.position]);
+              }
             }
           }
         }
       } else {
-        // Fallback: use original edge
-        if (newPolygon.length === 0 || 
-            distance(newPolygon[newPolygon.length - 1], originalPolygon[endVertex]) > 1e-6) {
-          newPolygon.push([...originalPolygon[endVertex]]);
+        // Fallback: use original edge with shared vertices
+        const startVertexPos = originalPolygon[startVertex];
+        const endVertexPos = originalPolygon[endVertex];
+        const startKey = findCanonicalVertexKey(startVertexPos, canonicalVertexMap, eps);
+        const endKey = findCanonicalVertexKey(endVertexPos, canonicalVertexMap, eps);
+        
+        if (i === 0 || newPolygon.length === 0) {
+          // First vertex
+          if (startKey && canonicalVertexMap.has(startKey)) {
+            newPolygon.push(canonicalVertexMap.get(startKey)!);
+          } else {
+            newPolygon.push([...startVertexPos]);
+          }
+        }
+        
+        // Add end vertex
+        if (endKey && canonicalVertexMap.has(endKey)) {
+          const sharedVertex = canonicalVertexMap.get(endKey)!;
+          if (newPolygon.length === 0 || 
+              distance(newPolygon[newPolygon.length - 1], sharedVertex) > eps) {
+            newPolygon.push(sharedVertex);
+          }
+        } else {
+          if (newPolygon.length === 0 || 
+              distance(newPolygon[newPolygon.length - 1], endVertexPos) > eps) {
+            newPolygon.push([...endVertexPos]);
+          }
         }
       }
     }
     
-    // Ensure polygon is closed
+    // Ensure polygon is closed with shared vertex reference
     if (newPolygon.length > 0) {
       const first = newPolygon[0];
       const last = newPolygon[newPolygon.length - 1];
-      if (distance(first, last) > 1e-6) {
-        newPolygon.push([...first]);
+      // Check if they're the same reference OR very close
+      if (first !== last && distance(first, last) > eps) {
+        // Use the first vertex reference to close the polygon (ensures same object reference)
+        newPolygon.push(first);
+      } else if (first !== last && distance(first, last) <= eps) {
+        // They're close but different objects - replace last with first reference
+        newPolygon[newPolygon.length - 1] = first;
       }
     }
     
@@ -654,44 +866,41 @@ export function reconstructCells(
 
 /**
  * Applies force-directed snapping to Voronoi cells.
+ * This is a legacy function - use SnapManager for incremental execution.
  */
 export function snapEdgesToFeatures(
   cells: VoronoiCell[],
   featurePoints: Point2D[],
   config: SnapConfig
 ): VoronoiCell[] {
-  if (!config.enabled || featurePoints.length === 0) {
+  if (!config.enabled) {
     return cells;
   }
 
   try {
-    // Extract edges from cells
-    const edges = extractCellEdges(cells);
+    // Extract edges and create canonical edge map
+    const { cellEdges, canonicalEdges } = extractCellEdges(cells);
     
-    // Discretize edges into particles
-    const linePoints = discretizeEdges(cells, edges, config.segmentSpacing);
-    
-    if (linePoints.length === 0) {
-      return cells;
-    }
+    // Discretize canonical edges into particles
+    discretizeEdges(canonicalEdges, config.segmentSpacing);
     
     // Collect all vertices from cells
-    const vertexMap = new Map<string, { vertex: Point2D; index: number }>();
-    const vertices: Point2D[] = [];
-    let vertexIndex = 0;
+    const vertexMap = new Map<string, Point2D>();
     
     for (const cell of cells) {
       for (const vertex of cell.polygon) {
         const key = `${vertex[0]},${vertex[1]}`;
         if (!vertexMap.has(key)) {
-          vertices.push([...vertex]);
-          vertexMap.set(key, { vertex: vertices[vertices.length - 1], index: vertexIndex++ });
+          vertexMap.set(key, [...vertex]);
         }
       }
     }
     
     // Initialize vertex velocities
-    const vertexVelocities: Point2D[] = vertices.map(() => [0, 0]);
+    const vertexVelocities = new Map<string, Point2D>();
+    for (const key of vertexMap.keys()) {
+      vertexVelocities.set(key, [0, 0]);
+    }
     
     // Generate control points
     const controlPoints = createControlPoints(config.controlPointSource, {
@@ -711,10 +920,8 @@ export function snapEdgesToFeatures(
     
     while (totalIterations < maxIterations) {
       simulateStep(
-        linePoints,
-        edges,
-        cells,
-        vertices,
+        canonicalEdges,
+        vertexMap,
         vertexVelocities,
         allControlPoints,
         config
@@ -727,8 +934,8 @@ export function snapEdgesToFeatures(
       }
     }
     
-    // Reconstruct cells from line points
-    const reconstructed = reconstructCells(linePoints, cells, edges);
+    // Reconstruct cells from canonical edges (pass simulated vertex map)
+    const reconstructed = reconstructCells(cells, cellEdges, canonicalEdges, vertexMap);
     
     // Validate: check if reconstruction produced valid cells
     const hasInvalidCells = reconstructed.some(cell => 
