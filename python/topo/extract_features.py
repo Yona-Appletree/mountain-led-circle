@@ -67,21 +67,24 @@ def export_features(
     for point_type, points in features["points"].items():
         # Points are (x, y, weight) tuples in world coordinates
         transformed = transform_points(
-            [(x, y) for x, y, w in points],
+            [(float(x), float(y)) for x, y, w in points],
             center,
             scale
         )
-        # Reattach weights: [(x, y, w), ...]
+        # Reattach weights: [(x, y, w), ...] - ensure all values are Python native types
         transformed_points[point_type] = [
-            [tx, ty, w] for (tx, ty), (x, y, w) in zip(transformed, points)
+            [float(tx), float(ty), float(w)] for (tx, ty), (x, y, w) in zip(transformed, points)
         ]
     
-    # Transform lines
-    transformed_lines = transform_lines(
-        features["lines"],
-        center,
-        scale
-    )
+    # Transform lines - ensure all coordinates are Python native types
+    transformed_lines = []
+    for line in features["lines"]:
+        transformed_line = transform_points(
+            [(float(x), float(y)) for x, y in line],
+            center,
+            scale
+        )
+        transformed_lines.append([[float(x), float(y)] for x, y in transformed_line])
     
     # Build output structure
     output = {
@@ -122,7 +125,7 @@ def main():
     parser.add_argument(
         "-m", "--method",
         default="contour",
-        choices=["contour", "ridge_valley"],
+        choices=["contour", "ridge_valley", "density"],
         help="Extraction method (default: contour)"
     )
     parser.add_argument(
@@ -146,26 +149,62 @@ def main():
     parser.add_argument(
         "--flow-threshold-percentile",
         type=float,
-        default=80.0,
-        help="Percentile threshold for valley flow accumulation (default: 80.0, ridge_valley method only)"
+        default=65.0,
+        help="Percentile threshold for valley flow accumulation (default: 65.0, ridge_valley method only)"
     )
     parser.add_argument(
         "--curvature-threshold",
         type=float,
-        default=0.01,
-        help="Minimum curvature strength to keep features (default: 0.01, ridge_valley method only)"
+        default=0.001,
+        help="Minimum curvature strength to keep features (default: 0.001, ridge_valley method only)"
     )
     parser.add_argument(
         "--min-length",
         type=int,
-        default=10,
-        help="Minimum line length in pixels (default: 10, ridge_valley method only)"
+        default=5,
+        help="Minimum line length in pixels (default: 5, ridge_valley method only)"
     )
     parser.add_argument(
         "--ridge-emphasis",
         type=float,
         default=1.5,
         help="Weight multiplier for ridges vs valleys (default: 1.5, ridge_valley method only)"
+    )
+    parser.add_argument(
+        "--curvature-weight",
+        type=float,
+        default=1.0,
+        help="Weight for curvature component in feature strength (default: 1.0, density method only)"
+    )
+    parser.add_argument(
+        "--gradient-weight",
+        type=float,
+        default=1.0,
+        help="Weight for gradient magnitude component (default: 1.0, density method only)"
+    )
+    parser.add_argument(
+        "--flow-weight",
+        type=float,
+        default=0.5,
+        help="Weight for flow contrast component (default: 0.5, density method only)"
+    )
+    parser.add_argument(
+        "--min-density",
+        type=float,
+        default=12.0,
+        help="Minimum sampling density in pixels for sparse areas (default: 12.0, density method only)"
+    )
+    parser.add_argument(
+        "--max-density",
+        type=float,
+        default=2.0,
+        help="Maximum sampling density in pixels for dense areas (default: 2.0, density method only)"
+    )
+    parser.add_argument(
+        "--density-power",
+        type=float,
+        default=1.5,
+        help="Power to apply to feature strength for density mapping (default: 1.5, density method only)"
     )
     
     args = parser.parse_args()
@@ -202,7 +241,12 @@ def main():
     
     # Set smooth default based on method
     if args.smooth is None:
-        params["smooth"] = 2.0 if args.method == "ridge_valley" else 1.0
+        if args.method == "density":
+            params["smooth"] = 2.0
+        elif args.method == "ridge_valley":
+            params["smooth"] = 2.0
+        else:
+            params["smooth"] = 1.0
     else:
         params["smooth"] = args.smooth
     
@@ -214,6 +258,13 @@ def main():
         params["curvature_threshold"] = args.curvature_threshold
         params["min_length"] = args.min_length
         params["ridge_emphasis"] = args.ridge_emphasis
+    elif args.method == "density":
+        params["curvature_weight"] = args.curvature_weight
+        params["gradient_weight"] = args.gradient_weight
+        params["flow_weight"] = args.flow_weight
+        params["min_density"] = args.min_density
+        params["max_density"] = args.max_density
+        params["density_power"] = args.density_power
     
     features = extractor.extract(elevation_data, geotransform, params)
     

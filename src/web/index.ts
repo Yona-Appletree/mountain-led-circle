@@ -5,6 +5,8 @@ import { createExportButton } from "./ui/export-button";
 import { generateLEDPoints } from "../core/led/generate-points";
 import { computeVoronoi } from "../core/voronoi/compute";
 import { clipCellsToCircle } from "../core/voronoi/clip";
+// import { snapEdgesToFeatures, getDefaultSnapConfig } from "../core/voronoi/snap";
+// Snapping functionality removed - see snap-test.html for new test implementation
 import { centroid } from "../core/geometry/polygon";
 import { loadTopoFeature, extractConstraintPoints } from "../core/topo/load";
 import type { Cell } from "../core/types/cell";
@@ -68,28 +70,33 @@ async function updatePreview(newConfig: Config) {
     // 1. Generate LED points
     const ledPoints = generateLEDPoints(configWithTopo.ring);
     
-    // 2. Extract constraint points if topo is enabled
-    let constraintPoints: [number, number][] | undefined;
-    if (topoFeature) {
-      const constraints = extractConstraintPoints(topoFeature);
-      constraintPoints = constraints.points;
-    }
+    // 2. Compute Voronoi (without constraint points - we'll use force simulation instead)
+    const voronoiCells = computeVoronoi(ledPoints);
     
-    // 3. Compute Voronoi with constraint points
-    const voronoiCells = computeVoronoi(ledPoints, constraintPoints);
+    // 3. Apply force-directed edge snapping if enabled
+    // Snapping functionality removed - see snap-test.html for new test implementation
+    let snappedCells = voronoiCells;
+    // if (topoFeature && configWithTopo.topo.snap?.enabled) {
+    //   const featurePoints = extractConstraintPoints(topoFeature).points;
+    //   const snapConfig = {
+    //     ...getDefaultSnapConfig(),
+    //     ...configWithTopo.topo.snap,
+    //   };
+    //   snappedCells = snapEdgesToFeatures(voronoiCells, featurePoints, snapConfig);
+    // }
     
-    // 3. Clip to circle
+    // 4. Clip to circle
     const circle = {
       center: configWithTopo.ring.center,
       radius: configWithTopo.ring.diameter / 2,
     };
     const clippedCells = clipCellsToCircle(
-      voronoiCells,
+      snappedCells,
       circle,
       configWithTopo.voronoi.extensionAmount
     );
     
-    // 4. Enrich with metadata (centroid, etc.)
+    // 5. Enrich with metadata (centroid, etc.)
     currentCells = clippedCells.map((cell, index) => ({
       ledIndex: index,
       ledChannel: ledPoints[cell.siteIndex].channel,
@@ -98,7 +105,7 @@ async function updatePreview(newConfig: Config) {
       centroid: centroid(cell.polygon),
     }));
     
-    // 5. Render
+    // 6. Render
     renderer.render(configWithTopo, currentCells);
     
     // Update state if config was modified (e.g., extraction method detected)

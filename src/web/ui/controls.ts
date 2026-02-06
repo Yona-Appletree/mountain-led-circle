@@ -184,6 +184,7 @@ export function createControls(
     // Update disabled state of other controls
     fileInput.disabled = !enabledCheckbox.checked;
     showFeaturesCheckbox.disabled = !enabledCheckbox.checked;
+    snapEnabledCheckbox.disabled = !enabledCheckbox.checked;
   });
   enabledLabel.appendChild(enabledCheckbox);
   enabledDiv.appendChild(enabledLabel);
@@ -225,6 +226,98 @@ export function createControls(
     topoSection.appendChild(methodDiv);
   }
 
+  // Snap settings (force simulation)
+  const snapDiv = document.createElement("div");
+  snapDiv.style.marginTop = "15px";
+  snapDiv.style.paddingTop = "15px";
+  snapDiv.style.borderTop = "1px solid #ddd";
+  
+  const snapTitle = document.createElement("h3");
+  snapTitle.textContent = "Edge Snapping";
+  snapTitle.style.marginTop = "0";
+  snapTitle.style.fontSize = "1em";
+  snapDiv.appendChild(snapTitle);
+  
+  // Enable snap toggle
+  const snapEnabledDiv = document.createElement("div");
+  snapEnabledDiv.style.marginBottom = "10px";
+  const snapEnabledLabel = document.createElement("label");
+  snapEnabledLabel.textContent = "Enable Edge Snapping: ";
+  const snapEnabledCheckbox = document.createElement("input");
+  snapEnabledCheckbox.type = "checkbox";
+  snapEnabledCheckbox.checked = state.config.topo.snap?.enabled ?? false;
+  snapEnabledCheckbox.disabled = !state.config.topo.enabled;
+  snapEnabledCheckbox.addEventListener("change", () => {
+    const currentSnap = state.config.topo.snap || {
+      enabled: false,
+      attractionStrength: 0.1,
+      repulsionStrength: 0.05,
+      repulsionRadius: 0.1,
+      damping: 0.8,
+      iterations: 20,
+      timestep: 0.1,
+      segmentLength: 0.02,
+      maxDisplacement: 0.05,
+      resolveIntersections: true,
+    };
+    updateConfig(state, {
+      topo: {
+        ...state.config.topo,
+        snap: {
+          ...currentSnap,
+          enabled: snapEnabledCheckbox.checked,
+        },
+      },
+    });
+  });
+  snapEnabledLabel.appendChild(snapEnabledCheckbox);
+  snapEnabledDiv.appendChild(snapEnabledLabel);
+  snapDiv.appendChild(snapEnabledDiv);
+  
+  // Snap parameters (only show if enabled)
+  if (state.config.topo.snap) {
+    snapDiv.appendChild(
+      createNumberInput(
+        "Attraction Strength",
+        state.config.topo.snap.attractionStrength,
+        (value) => {
+          const currentSnap = state.config.topo.snap!;
+          updateConfig(state, {
+            topo: {
+              ...state.config.topo,
+              snap: {
+                ...currentSnap,
+                attractionStrength: value,
+              },
+            },
+          });
+        },
+        { min: 0, max: 1, step: 0.01 }
+      )
+    );
+    
+    snapDiv.appendChild(
+      createNumberInput(
+        "Iterations",
+        state.config.topo.snap.iterations,
+        (value) => {
+          const currentSnap = state.config.topo.snap!;
+          updateConfig(state, {
+            topo: {
+              ...state.config.topo,
+              snap: {
+                ...currentSnap,
+                iterations: Math.floor(value),
+              },
+            },
+          });
+        },
+        { min: 1, max: 100, step: 1 }
+      )
+    );
+  }
+  
+  topoSection.appendChild(snapDiv);
   container.appendChild(topoSection);
 
   // Visualization Section

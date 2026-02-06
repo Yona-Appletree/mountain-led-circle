@@ -19,6 +19,18 @@ export interface TopoConfig {
   enabled: boolean;
   featureFile?: string; // Path/URL to features JSON (or filename if in standard location)
   extractionMethod?: string; // Which method was used (for UI display)
+  snap?: {
+    enabled: boolean;
+    attractionStrength: number;
+    repulsionStrength: number;
+    repulsionRadius: number;
+    damping: number;
+    iterations: number;
+    timestep: number;
+    segmentLength: number;
+    maxDisplacement: number;
+    resolveIntersections: boolean;
+  };
 }
 
 export interface VisualizationConfig {

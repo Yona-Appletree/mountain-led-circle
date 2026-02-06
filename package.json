@@ -11,7 +11,8 @@
     "cli": "tsx src/cli/index.ts"
   },
   "dependencies": {
-    "d3-delaunay": "^6.0.4"
+    "d3-delaunay": "^6.0.4",
+    "worley-noise": "^2.0.1"
   },
   "devDependencies": {
     "@types/d3-delaunay": "^6.0.4",

@@ -139,34 +139,39 @@ class RidgeValleyExtraction(ExtractionMethod):
         """
         Compute D8 flow direction (8-direction steepest descent).
         Returns array of direction indices (0-7).
+        Vectorized for performance.
         """
         h, w = elevation.shape
-        flow_dir = np.zeros((h, w), dtype=np.int8)
+        flow_dir = np.full((h, w), -1, dtype=np.int8)
         
         # D8 directions: E, SE, S, SW, W, NW, N, NE
         # Directions: 0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE
-        dx = [1, 1, 0, -1, -1, -1, 0, 1]
-        dy = [0, 1, 1, 1, 0, -1, -1, -1]
-        dist = [1, np.sqrt(2), 1, np.sqrt(2), 1, np.sqrt(2), 1, np.sqrt(2)]
+        # Create neighbor arrays (excluding borders)
+        center = elevation[1:-1, 1:-1]
         
-        for y in range(1, h - 1):
-            for x in range(1, w - 1):
-                max_slope = -np.inf
-                best_dir = 0
-                
-                for d in range(8):
-                    nx, ny = x + dx[d], y + dy[d]
-                    if 0 <= nx < w and 0 <= ny < h:
-                        slope = (elevation[y, x] - elevation[ny, nx]) / dist[d]
-                        if slope > max_slope:
-                            max_slope = slope
-                            best_dir = d
-                
-                if max_slope > 0:
-                    flow_dir[y, x] = best_dir
-                else:
-                    # Flat area or local minimum
-                    flow_dir[y, x] = -1
+        # Compute slopes to all 8 neighbors (vectorized)
+        slopes = np.zeros((h-2, w-2, 8), dtype=np.float32)
+        
+        # Cardinal directions (distance = 1)
+        slopes[:, :, 0] = (center - elevation[1:-1, 2:]) / 1.0  # E
+        slopes[:, :, 2] = (center - elevation[2:, 1:-1]) / 1.0    # S
+        slopes[:, :, 4] = (center - elevation[1:-1, :-2]) / 1.0   # W
+        slopes[:, :, 6] = (center - elevation[:-2, 1:-1]) / 1.0   # N
+        
+        # Diagonal directions (distance = sqrt(2))
+        sqrt2 = np.sqrt(2.0)
+        slopes[:, :, 1] = (center - elevation[2:, 2:]) / sqrt2   # SE
+        slopes[:, :, 3] = (center - elevation[2:, :-2]) / sqrt2   # SW
+        slopes[:, :, 5] = (center - elevation[:-2, :-2]) / sqrt2  # NW
+        slopes[:, :, 7] = (center - elevation[:-2, 2:]) / sqrt2  # NE
+        
+        # Find direction with maximum slope
+        max_slopes = np.max(slopes, axis=2)
+        best_dirs = np.argmax(slopes, axis=2)
+        
+        # Only set direction if slope is positive
+        valid_mask = max_slopes > 0
+        flow_dir[1:-1, 1:-1][valid_mask] = best_dirs[valid_mask]
         
         return flow_dir
     
@@ -177,46 +182,76 @@ class RidgeValleyExtraction(ExtractionMethod):
     ) -> np.ndarray:
         """
         Compute flow accumulation (number of upstream cells draining into each cell).
+        Uses topological sort for efficient computation.
         """
         h, w = shape
         flow_accum = np.ones((h, w), dtype=np.int32)
         
         # D8 directions
-        dx = [1, 1, 0, -1, -1, -1, 0, 1]
-        dy = [0, 1, 1, 1, 0, -1, -1, -1]
+        dx = np.array([1, 1, 0, -1, -1, -1, 0, 1], dtype=np.int8)
+        dy = np.array([0, 1, 1, 1, 0, -1, -1, -1], dtype=np.int8)
         
-        # Build dependency graph: for each cell, which cells flow into it?
-        dependencies = {}
-        for y in range(h):
-            for x in range(w):
-                d = flow_dir[y, x]
-                if d >= 0:
-                    nx, ny = x + dx[d], y + dy[d]
-                    if 0 <= nx < w and 0 <= ny < h:
-                        key = (ny, nx)
-                        if key not in dependencies:
-                            dependencies[key] = []
-                        dependencies[key].append((y, x))
+        # Build upstream dependencies using vectorized operations
+        # For each cell, count how many cells flow into it
+        upstream_count = np.zeros((h, w), dtype=np.int32)
         
-        # Compute accumulation using iterative approach
-        changed = True
-        iterations = 0
-        max_iterations = h * w  # Safety limit
+        # Vectorized: find all cells that flow into each cell
+        y_coords, x_coords = np.mgrid[0:h, 0:w]
+        valid_mask = flow_dir >= 0
         
-        while changed and iterations < max_iterations:
-            changed = False
-            iterations += 1
+        if not np.any(valid_mask):
+            return flow_accum
+        
+        valid_y = y_coords[valid_mask]
+        valid_x = x_coords[valid_mask]
+        valid_dirs = flow_dir[valid_mask]
+        
+        # Compute downstream coordinates
+        downstream_y = valid_y + dy[valid_dirs]
+        downstream_x = valid_x + dx[valid_dirs]
+        
+        # Filter valid downstream coordinates
+        valid_downstream = (
+            (downstream_y >= 0) & (downstream_y < h) &
+            (downstream_x >= 0) & (downstream_x < w)
+        )
+        
+        downstream_y_valid = downstream_y[valid_downstream]
+        downstream_x_valid = downstream_x[valid_downstream]
+        
+        # Count upstream cells for each downstream cell
+        np.add.at(upstream_count, (downstream_y_valid, downstream_x_valid), 1)
+        
+        # Process cells in topological order (from sources to sinks)
+        # Use a queue-based approach
+        from collections import deque
+        
+        # Start with cells that have no upstream dependencies (sources) - vectorized
+        source_mask = upstream_count == 0
+        source_coords = np.argwhere(source_mask)
+        queue = deque(tuple(coord) for coord in source_coords)
+        
+        # Process cells in topological order
+        processed = np.zeros((h, w), dtype=bool)
+        
+        while queue:
+            y, x = queue.popleft()
+            if processed[y, x]:
+                continue
             
-            for y in range(h):
-                for x in range(w):
-                    key = (y, x)
-                    if key in dependencies:
-                        new_accum = 1 + sum(
-                            flow_accum[py, px] for py, px in dependencies[key]
-                        )
-                        if new_accum != flow_accum[y, x]:
-                            flow_accum[y, x] = new_accum
-                            changed = True
+            processed[y, x] = True
+            
+            # Add contribution from upstream cells
+            d = flow_dir[y, x]
+            if d >= 0:
+                ny, nx = y + dy[d], x + dx[d]
+                if 0 <= nx < w and 0 <= ny < h:
+                    flow_accum[ny, nx] += flow_accum[y, x]
+                    upstream_count[ny, nx] -= 1
+                    
+                    # If all upstream cells processed, add to queue
+                    if upstream_count[ny, nx] == 0:
+                        queue.append((ny, nx))
         
         return flow_accum
     
@@ -265,22 +300,30 @@ class RidgeValleyExtraction(ExtractionMethod):
     ) -> Tuple[np.ndarray, np.ndarray]:
         """
         Identify ridge and valley pixels based on flow accumulation and curvature.
+        Uses more lenient thresholds to capture more features.
         """
         # Compute thresholds
         flow_threshold = np.percentile(flow_accum, flow_threshold_percentile)
-        elevation_threshold = np.percentile(elevation, 50)  # Median elevation
+        # Use lower elevation threshold for ridges (25th percentile instead of median)
+        elevation_threshold = np.percentile(elevation, 25)
         
-        # Valleys: high flow accumulation AND negative curvature
+        # Use percentile-based curvature threshold for better adaptation to data
+        curvature_abs = np.abs(profile_curvature)
+        curvature_percentile_threshold = np.percentile(curvature_abs[curvature_abs > 0], 20) if np.any(curvature_abs > 0) else curvature_threshold
+        effective_curvature_threshold = max(curvature_threshold, curvature_percentile_threshold)
+        
+        # Valleys: high flow accumulation OR strong negative curvature
+        # More lenient: accept if either condition is met strongly
         valley_mask = (
-            (flow_accum >= flow_threshold) &
-            (profile_curvature <= -curvature_threshold)
-        )
+            (flow_accum >= flow_threshold) |
+            (profile_curvature <= -effective_curvature_threshold * 2)
+        ) & (profile_curvature < 0)  # Must be concave
         
-        # Ridges: low flow accumulation AND positive curvature AND high elevation
+        # Ridges: low flow accumulation AND positive curvature
+        # More lenient: don't require high elevation, just positive curvature
         ridge_mask = (
             (flow_accum < flow_threshold) &
-            (profile_curvature >= curvature_threshold) &
-            (elevation >= elevation_threshold)
+            (profile_curvature >= effective_curvature_threshold)
         )
         
         return ridge_mask, valley_mask
@@ -296,6 +339,7 @@ class RidgeValleyExtraction(ExtractionMethod):
     ) -> Tuple[List[Tuple[float, float, float]], List[List[Tuple[float, float]]]]:
         """
         Extract lines from binary mask by skeletonization and tracing.
+        Optimized for performance.
         """
         if not np.any(mask):
             return [], []
@@ -306,8 +350,14 @@ class RidgeValleyExtraction(ExtractionMethod):
         # Find connected components
         labeled, num_features = label(skeleton)
         
+        if num_features == 0:
+            return [], []
+        
         all_points = []
         all_lines = []
+        
+        # Process components
+        sampling_step = max(1, int(sampling_distance))
         
         for label_id in range(1, num_features + 1):
             component_mask = labeled == label_id
@@ -322,23 +372,38 @@ class RidgeValleyExtraction(ExtractionMethod):
             if len(line_points) < 2:
                 continue
             
-            # Convert to world coordinates and sample
+            # Convert to world coordinates and sample (optimized)
             world_line = []
             sampled_points = []
             
-            for i, (row, col) in enumerate(line_points):
-                x, y = self.pixel_to_world(int(row), int(col), geotransform)
+            # Pre-compute elevations for all line points
+            line_array = np.array(line_points)
+            line_rows = line_array[:, 0]
+            line_cols = line_array[:, 1]
+            line_elevations = elevation[line_rows, line_cols]
+            
+            # Vectorized coordinate transformation using geotransform
+            # geotransform * (col, row) = (x, y)
+            cols_array = line_cols.astype(np.float64)
+            rows_array = line_rows.astype(np.float64)
+            x_coords = geotransform[0] * cols_array + geotransform[1] * rows_array + geotransform[2]
+            y_coords = geotransform[3] * cols_array + geotransform[4] * rows_array + geotransform[5]
+            
+            for i in range(len(line_points)):
+                # Convert to Python native float types for JSON serialization
+                x = float(x_coords[i])
+                y = float(y_coords[i])
                 world_line.append((x, y))
                 
                 # Sample points
                 if i == 0 or i == len(line_points) - 1:
                     # Always include endpoints
-                    elev = elevation[int(row), int(col)]
-                    weight = weight_multiplier * (1.0 + abs(elev) / 1000.0)  # Weight by elevation prominence
+                    elev = float(line_elevations[i])
+                    weight = float(weight_multiplier * (1.0 + abs(elev) / 1000.0))
                     sampled_points.append((x, y, weight))
-                elif i % max(1, int(sampling_distance)) == 0:
-                    elev = elevation[int(row), int(col)]
-                    weight = weight_multiplier * (1.0 + abs(elev) / 1000.0)
+                elif i % sampling_step == 0:
+                    elev = float(line_elevations[i])
+                    weight = float(weight_multiplier * (1.0 + abs(elev) / 1000.0))
                     sampled_points.append((x, y, weight))
             
             if len(sampled_points) > 0:
@@ -354,26 +419,26 @@ class RidgeValleyExtraction(ExtractionMethod):
     ) -> List[Tuple[int, int]]:
         """
         Trace a connected component into an ordered list of points.
-        Uses a simple approach: start from an endpoint and follow neighbors.
+        Optimized with NumPy operations.
         """
         if len(pixels) == 0:
             return []
         
-        # Find endpoints (pixels with exactly one neighbor)
         h, w = mask.shape
+        
+        # Create a lookup set for faster neighbor checking
+        pixel_set = set(tuple(p) for p in pixels)
+        
+        # Find endpoints (pixels with exactly one neighbor) - vectorized
         endpoints = []
+        neighbor_offsets = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)]
         
         for row, col in pixels:
-            neighbors = 0
-            for dy in [-1, 0, 1]:
-                for dx in [-1, 0, 1]:
-                    if dx == 0 and dy == 0:
-                        continue
-                    ny, nx = row + dy, col + dx
-                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx]:
-                        neighbors += 1
-            
-            if neighbors == 1:
+            neighbor_count = sum(
+                1 for dy, dx in neighbor_offsets
+                if (row + dy, col + dx) in pixel_set
+            )
+            if neighbor_count == 1:
                 endpoints.append((row, col))
         
         # If no endpoints found (closed loop), start from any pixel
@@ -396,19 +461,10 @@ class RidgeValleyExtraction(ExtractionMethod):
             row, col = current
             
             # Check 8-connected neighbors
-            for dy in [-1, 0, 1]:
-                for dx in [-1, 0, 1]:
-                    if dx == 0 and dy == 0:
-                        continue
-                    ny, nx = row + dy, col + dx
-                    neighbor = (ny, nx)
-                    
-                    if (0 <= ny < h and 0 <= nx < w and
-                        mask[ny, nx] and neighbor not in visited):
-                        next_pixel = neighbor
-                        break
-                
-                if next_pixel is not None:
+            for dy, dx in neighbor_offsets:
+                neighbor = (row + dy, col + dx)
+                if neighbor in pixel_set and neighbor not in visited:
+                    next_pixel = neighbor
                     break
             
             current = next_pixel

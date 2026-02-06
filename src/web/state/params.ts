@@ -44,6 +44,18 @@ export function getDefaultConfig(): Config {
       enabled: false,
       featureFile: undefined,
       extractionMethod: undefined,
+      snap: {
+        enabled: false,
+        attractionStrength: 0.1,
+        repulsionStrength: 0.05,
+        repulsionRadius: 0.1,
+        damping: 0.8,
+        iterations: 20,
+        timestep: 0.1,
+        segmentLength: 0.02,
+        maxDisplacement: 0.05,
+        resolveIntersections: true,
+      },
     },
     visualization: {
       backgroundColor: "#ffffff",
@@ -77,7 +89,13 @@ export function loadConfigFromStorage(): Config {
     return {
       ring: { ...defaultConfig.ring, ...parsed.ring },
       voronoi: { ...defaultConfig.voronoi, ...parsed.voronoi },
-      topo: { ...defaultConfig.topo, ...parsed.topo },
+      topo: {
+        ...defaultConfig.topo,
+        ...parsed.topo,
+        snap: parsed.topo?.snap
+          ? { ...defaultConfig.topo.snap, ...parsed.topo.snap }
+          : defaultConfig.topo.snap,
+      },
       visualization: { ...defaultConfig.visualization, ...parsed.visualization },
     };
   } catch (error) {
