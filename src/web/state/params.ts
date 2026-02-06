@@ -1,5 +1,7 @@
 import type { Config } from "../../core/types/config";
 
+const STORAGE_KEY = "voronoi-led-config";
+
 export interface ParamState {
   config: Config;
   onChange: (config: Config) => void;
@@ -20,6 +22,7 @@ export function updateConfig(
   updates: Partial<Config>
 ): void {
   state.config = { ...state.config, ...updates };
+  saveConfigToStorage(state.config);
   state.onChange(state.config);
 }
 
@@ -54,4 +57,42 @@ export function getDefaultConfig(): Config {
       showFeatures: false,
     },
   };
+}
+
+/**
+ * Load configuration from localStorage.
+ * Returns default config if no saved config exists or if parsing fails.
+ */
+export function loadConfigFromStorage(): Config {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) {
+      return getDefaultConfig();
+    }
+    
+    const parsed = JSON.parse(stored) as Config;
+    
+    // Merge with default to ensure all fields exist (handles schema changes)
+    const defaultConfig = getDefaultConfig();
+    return {
+      ring: { ...defaultConfig.ring, ...parsed.ring },
+      voronoi: { ...defaultConfig.voronoi, ...parsed.voronoi },
+      topo: { ...defaultConfig.topo, ...parsed.topo },
+      visualization: { ...defaultConfig.visualization, ...parsed.visualization },
+    };
+  } catch (error) {
+    console.warn("Failed to load config from localStorage:", error);
+    return getDefaultConfig();
+  }
+}
+
+/**
+ * Save configuration to localStorage.
+ */
+export function saveConfigToStorage(config: Config): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  } catch (error) {
+    console.warn("Failed to save config to localStorage:", error);
+  }
 }

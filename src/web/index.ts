@@ -1,4 +1,4 @@
-import { createParamState, getDefaultConfig } from "./state/params";
+import { createParamState, getDefaultConfig, loadConfigFromStorage, saveConfigToStorage } from "./state/params";
 import { createControls } from "./ui/controls";
 import { createPreviewRenderer } from "./ui/preview";
 import { createExportButton } from "./ui/export-button";
@@ -24,7 +24,8 @@ canvas.width = 800;
 canvas.height = 800;
 
 // Initialize state and renderer
-const config = getDefaultConfig();
+// Load config from localStorage, falling back to defaults
+const config = loadConfigFromStorage();
 let currentCells: Cell[] = [];
 
 const renderer = createPreviewRenderer(canvas);
@@ -103,6 +104,8 @@ async function updatePreview(newConfig: Config) {
     // Update state if config was modified (e.g., extraction method detected)
     if (configWithTopo.topo.extractionMethod !== newConfig.topo.extractionMethod) {
       state.config = configWithTopo;
+      // Save updated config to localStorage
+      saveConfigToStorage(configWithTopo);
     }
   } catch (error) {
     console.error("Error updating preview:", error);
@@ -110,6 +113,7 @@ async function updatePreview(newConfig: Config) {
 }
 
 const state = createParamState(config, (newConfig) => {
+  // Config is automatically saved to localStorage by updateConfig
   updatePreview(newConfig);
 });
 
