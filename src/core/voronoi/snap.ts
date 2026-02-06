@@ -157,6 +157,8 @@ function createWorleyControlPoints(
 /**
  * Creates control points based on source type.
  */
+export type ControlPointSource = "circle" | "worley";
+
 export function createControlPoints(
   source: ControlPointSource = "circle",
   options: {

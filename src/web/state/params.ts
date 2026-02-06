@@ -93,7 +93,7 @@ export function loadConfigFromStorage(): Config {
       topo: {
         ...defaultConfig.topo,
         ...parsed.topo,
-        snap: parsed.topo?.snap
+        snap: parsed.topo?.snap && defaultConfig.topo.snap
           ? { 
               ...defaultConfig.topo.snap, 
               ...parsed.topo.snap,

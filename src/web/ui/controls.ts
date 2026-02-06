@@ -2,7 +2,6 @@ import type { Config } from "../../core/types/config";
 import type { ParamState } from "../state/params";
 import { updateConfig } from "../state/params";
 import { getDefaultSnapConfig } from "../../core/voronoi/snap";
-import { createConfigRangeInput } from "./control-helpers";
 import {
   createConfigNumberInput,
   createConfigRangeInput,

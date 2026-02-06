@@ -6,8 +6,9 @@ import { generateLEDPoints } from "../core/led/generate-points";
 import { computeVoronoi } from "../core/voronoi/compute";
 import { clipCellsToCircle } from "../core/voronoi/clip";
 import { getDefaultSnapConfig } from "../core/voronoi/snap";
-import { SnapManager } from "../core/voronoi/snap-manager";
+import { TopologySnapManager } from "../core/voronoi/snap-topology-manager";
 import { centroid } from "../core/geometry/polygon";
+import { pointInCircle } from "../core/geometry/circle";
 import { loadTopoFeature, extractConstraintPoints } from "../core/topo/load";
 import type { Cell } from "../core/types/cell";
 import type { Config } from "../core/types/config";
@@ -32,8 +33,8 @@ let currentCells: Cell[] = [];
 
 const renderer = createPreviewRenderer(canvas);
 
-// Snap simulation manager for incremental execution
-const snapManager = new SnapManager(16); // ~60fps, 16ms per frame
+// Snap simulation manager for incremental execution (using topology-based approach)
+const snapManager = new TopologySnapManager(16); // ~60fps, 16ms per frame
 let animationFrameId: number | null = null;
 let currentVoronoiCells: ReturnType<typeof computeVoronoi>["cells"] | null = null;
 let currentVoronoiVertices: ReturnType<typeof computeVoronoi>["vertices"] = [];
@@ -96,7 +97,7 @@ function renderAndContinue(): void {
       }
     }
     
-    // Clip to circle
+    // Clip to circle (snappedCells may already be clipped, but clip again to be safe)
     const circle = {
       center: state.config.ring.center,
       radius: state.config.ring.diameter / 2,
@@ -117,8 +118,39 @@ function renderAndContinue(): void {
       centroid: centroid(cell.polygon),
     }));
     
+    // Get line points and snap vertices for visualization
+    let linePoints = currentSnapConfig?.enabled && snapManager
+      ? snapManager.getLinePoints()
+      : undefined;
+    let snapVertices = currentSnapConfig?.enabled && snapManager
+      ? snapManager.getVertices()
+      : undefined;
+    
+    // Filter line points and vertices to only those within the extended circle boundary
+    if (linePoints || snapVertices) {
+      const extendedRadius = circle.radius * (1 + state.config.voronoi.extensionAmount);
+      const extendedCircle = {
+        center: circle.center,
+        radius: extendedRadius,
+      };
+      
+      if (linePoints) {
+        linePoints = linePoints.filter(lp => pointInCircle(lp.position, extendedCircle));
+      }
+      
+      if (snapVertices) {
+        snapVertices = snapVertices.filter(v => pointInCircle(v, extendedCircle));
+      }
+    }
+    
     // Render
-    renderer.render(state.config, currentCells, currentVoronoiVertices);
+    renderer.render(
+      state.config,
+      currentCells,
+      currentVoronoiVertices,
+      linePoints,
+      snapVertices
+    );
     
     // Continue simulation if needed
     if (currentSnapConfig?.enabled && snapManager && !snapManager.isComplete()) {
@@ -148,7 +180,18 @@ async function updatePreview(newConfig: Config) {
     currentVoronoiCells = voronoiResult.cells;
     currentVoronoiVertices = voronoiResult.vertices;
     
-    // 3. Initialize snap simulation if enabled
+    // 3. Clip cells to circle BEFORE extracting topology for snapping
+    const circle = {
+      center: configWithTopo.ring.center,
+      radius: configWithTopo.ring.diameter / 2,
+    };
+    const clippedCells = clipCellsToCircle(
+      currentVoronoiCells,
+      circle,
+      configWithTopo.voronoi.extensionAmount
+    );
+    
+    // 4. Initialize snap simulation if enabled (using clipped cells)
     if (configWithTopo.topo.snap?.enabled) {
       currentFeaturePoints = topoFeature 
         ? extractConstraintPoints(topoFeature).points 
@@ -159,17 +202,34 @@ async function updatePreview(newConfig: Config) {
         ...configWithTopo.topo.snap,
       };
       
+      const extendedRadius = circle.radius * (1 + configWithTopo.voronoi.extensionAmount);
+      const boundaryCircle = {
+        center: circle.center,
+        radius: extendedRadius,
+      };
+      
       snapManager.initialize(
-        currentVoronoiCells,
+        clippedCells, // Use clipped cells so segments don't extend beyond boundary
+        currentVoronoiVertices,
         currentFeaturePoints,
-        currentSnapConfig
+        currentSnapConfig,
+        boundaryCircle
       );
       
       // Start animation loop
       animationFrameId = requestAnimationFrame(renderAndContinue);
     } else {
       currentSnapConfig = null;
-      snapManager.initialize(currentVoronoiCells, [], getDefaultSnapConfig());
+      const circle = {
+        center: configWithTopo.ring.center,
+        radius: configWithTopo.ring.diameter / 2,
+      };
+      const clippedCells = clipCellsToCircle(
+        currentVoronoiCells,
+        circle,
+        configWithTopo.voronoi.extensionAmount
+      );
+      snapManager.initialize(clippedCells, currentVoronoiVertices, [], getDefaultSnapConfig());
       // Render immediately without snapping
       renderAndContinue();
     }
