@@ -21,15 +21,22 @@ export interface TopoConfig {
   extractionMethod?: string; // Which method was used (for UI display)
   snap?: {
     enabled: boolean;
+    segmentSpacing: number;
     attractionStrength: number;
-    repulsionStrength: number;
-    repulsionRadius: number;
+    springStrength: number;
+    springEnabled: boolean;
+    attractVertices: boolean;
+    controlPointSource: "circle" | "worley";
+    circleCount: number;
+    circleRadius: number;
+    worleyPointCount: number;
+    worleyThreshold: number;
+    worleySeed: number;
+    smoothingEnabled: boolean;
+    smoothingStrength: number;
     damping: number;
     iterations: number;
-    timestep: number;
-    segmentLength: number;
-    maxDisplacement: number;
-    resolveIntersections: boolean;
+    maxIterations: number;
   };
 }
 

@@ -5,8 +5,8 @@ import { createExportButton } from "./ui/export-button";
 import { generateLEDPoints } from "../core/led/generate-points";
 import { computeVoronoi } from "../core/voronoi/compute";
 import { clipCellsToCircle } from "../core/voronoi/clip";
-// import { snapEdgesToFeatures, getDefaultSnapConfig } from "../core/voronoi/snap";
-// Snapping functionality removed - see snap-test.html for new test implementation
+import { getDefaultSnapConfig } from "../core/voronoi/snap";
+import { SnapManager } from "../core/voronoi/snap-manager";
 import { centroid } from "../core/geometry/polygon";
 import { loadTopoFeature, extractConstraintPoints } from "../core/topo/load";
 import type { Cell } from "../core/types/cell";
@@ -31,6 +31,13 @@ const config = loadConfigFromStorage();
 let currentCells: Cell[] = [];
 
 const renderer = createPreviewRenderer(canvas);
+
+// Snap simulation manager for incremental execution
+const snapManager = new SnapManager(16); // ~60fps, 16ms per frame
+let animationFrameId: number | null = null;
+let currentVoronoiCells: ReturnType<typeof computeVoronoi> | null = null;
+let currentFeaturePoints: ReturnType<typeof extractConstraintPoints>["points"] = [];
+let currentSnapConfig: ReturnType<typeof getDefaultSnapConfig> | null = null;
 
 // Load topo feature if enabled
 async function loadTopoFeatureIfEnabled(config: Config): Promise<{ config: Config; feature: any | null }> {
@@ -62,41 +69,45 @@ async function loadTopoFeatureIfEnabled(config: Config): Promise<{ config: Confi
   }
 }
 
-async function updatePreview(newConfig: Config) {
+/**
+ * Stops the current animation loop.
+ */
+function stopAnimation(): void {
+  if (animationFrameId !== null) {
+    cancelAnimationFrame(animationFrameId);
+    animationFrameId = null;
+  }
+}
+
+/**
+ * Renders the current state and continues the simulation loop if needed.
+ */
+function renderAndContinue(): void {
+  if (!currentVoronoiCells) return;
+  
   try {
-    // Load topo feature first (may update config with extraction method)
-    const { config: configWithTopo, feature: topoFeature } = await loadTopoFeatureIfEnabled(newConfig);
+    // Get current snapped cells from manager (or use original if not enabled)
+    let snappedCells = currentVoronoiCells;
+    if (currentSnapConfig?.enabled && snapManager) {
+      const managerCells = snapManager.getCurrentCells();
+      if (managerCells) {
+        snappedCells = managerCells;
+      }
+    }
     
-    // 1. Generate LED points
-    const ledPoints = generateLEDPoints(configWithTopo.ring);
-    
-    // 2. Compute Voronoi (without constraint points - we'll use force simulation instead)
-    const voronoiCells = computeVoronoi(ledPoints);
-    
-    // 3. Apply force-directed edge snapping if enabled
-    // Snapping functionality removed - see snap-test.html for new test implementation
-    let snappedCells = voronoiCells;
-    // if (topoFeature && configWithTopo.topo.snap?.enabled) {
-    //   const featurePoints = extractConstraintPoints(topoFeature).points;
-    //   const snapConfig = {
-    //     ...getDefaultSnapConfig(),
-    //     ...configWithTopo.topo.snap,
-    //   };
-    //   snappedCells = snapEdgesToFeatures(voronoiCells, featurePoints, snapConfig);
-    // }
-    
-    // 4. Clip to circle
+    // Clip to circle
     const circle = {
-      center: configWithTopo.ring.center,
-      radius: configWithTopo.ring.diameter / 2,
+      center: state.config.ring.center,
+      radius: state.config.ring.diameter / 2,
     };
     const clippedCells = clipCellsToCircle(
       snappedCells,
       circle,
-      configWithTopo.voronoi.extensionAmount
+      state.config.voronoi.extensionAmount
     );
     
-    // 5. Enrich with metadata (centroid, etc.)
+    // Enrich with metadata
+    const ledPoints = generateLEDPoints(state.config.ring);
     currentCells = clippedCells.map((cell, index) => ({
       ledIndex: index,
       ledChannel: ledPoints[cell.siteIndex].channel,
@@ -105,8 +116,60 @@ async function updatePreview(newConfig: Config) {
       centroid: centroid(cell.polygon),
     }));
     
-    // 6. Render
-    renderer.render(configWithTopo, currentCells);
+    // Render
+    renderer.render(state.config, currentCells);
+    
+    // Continue simulation if needed
+    if (currentSnapConfig?.enabled && snapManager && !snapManager.isComplete()) {
+      const hasMoreWork = snapManager.step();
+      if (hasMoreWork || !snapManager.isComplete()) {
+        animationFrameId = requestAnimationFrame(renderAndContinue);
+      }
+    }
+  } catch (error) {
+    console.error("Error rendering:", error);
+  }
+}
+
+async function updatePreview(newConfig: Config) {
+  try {
+    // Stop any running animation
+    stopAnimation();
+    
+    // Load topo feature first (may update config with extraction method)
+    const { config: configWithTopo, feature: topoFeature } = await loadTopoFeatureIfEnabled(newConfig);
+    
+    // 1. Generate LED points
+    const ledPoints = generateLEDPoints(configWithTopo.ring);
+    
+    // 2. Compute Voronoi (without constraint points - we'll use force simulation instead)
+    currentVoronoiCells = computeVoronoi(ledPoints);
+    
+    // 3. Initialize snap simulation if enabled
+    if (configWithTopo.topo.snap?.enabled) {
+      currentFeaturePoints = topoFeature 
+        ? extractConstraintPoints(topoFeature).points 
+        : [];
+      
+      currentSnapConfig = {
+        ...getDefaultSnapConfig(),
+        ...configWithTopo.topo.snap,
+      };
+      
+      snapManager.initialize(
+        currentVoronoiCells,
+        currentFeaturePoints,
+        currentSnapConfig
+      );
+      
+      // Start animation loop
+      animationFrameId = requestAnimationFrame(renderAndContinue);
+    } else {
+      currentSnapConfig = null;
+      snapManager.initialize(currentVoronoiCells, [], getDefaultSnapConfig());
+      // Render immediately without snapping
+      renderAndContinue();
+    }
     
     // Update state if config was modified (e.g., extraction method detected)
     if (configWithTopo.topo.extractionMethod !== newConfig.topo.extractionMethod) {

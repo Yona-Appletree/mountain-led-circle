@@ -1,6 +1,16 @@
 import type { Config } from "../../core/types/config";
 import type { ParamState } from "../state/params";
 import { updateConfig } from "../state/params";
+import { getDefaultSnapConfig } from "../../core/voronoi/snap";
+import { createConfigRangeInput } from "./control-helpers";
+import {
+  createConfigNumberInput,
+  createConfigRangeInput,
+  createConfigColorInput,
+  createConfigCheckbox,
+  createConfigSelect,
+  createConfigTextInput,
+} from "./control-helpers";
 
 export function createControls(
   container: HTMLElement,
@@ -13,135 +23,75 @@ export function createControls(
   ringSection.innerHTML = "<h2>Ring Configuration</h2>";
   
   // Center X, Y
-  const centerXDiv = createNumberInput(
-    "Center X",
-    state.config.ring.center[0],
-    (value) => {
-      updateConfig(state, {
-        ring: { ...state.config.ring, center: [value, state.config.ring.center[1]] },
-      });
-    }
+  ringSection.appendChild(
+    createConfigNumberInput(state, "Center X", ["ring", "center", 0])
   );
-  const centerYDiv = createNumberInput(
-    "Center Y",
-    state.config.ring.center[1],
-    (value) => {
-      updateConfig(state, {
-        ring: { ...state.config.ring, center: [state.config.ring.center[0], value] },
-      });
-    }
+  ringSection.appendChild(
+    createConfigNumberInput(state, "Center Y", ["ring", "center", 1])
   );
-  ringSection.appendChild(centerXDiv);
-  ringSection.appendChild(centerYDiv);
 
   // Diameter
   ringSection.appendChild(
-    createNumberInput(
-      "Diameter",
-      state.config.ring.diameter,
-      (value) => {
-        updateConfig(state, {
-          ring: { ...state.config.ring, diameter: value },
-        });
-      },
-      { min: 0.1, max: 4, step: 0.1 }
-    )
+    createConfigNumberInput(state, "Diameter", ["ring", "diameter"], {
+      min: 0.1,
+      max: 4,
+      step: 0.1,
+    })
   );
 
   // Start/End Ring
   ringSection.appendChild(
-    createNumberInput(
-      "Start Ring",
-      state.config.ring.startRingInclusive,
-      (value) => {
-        updateConfig(state, {
-          ring: { ...state.config.ring, startRingInclusive: Math.floor(value) },
-        });
-      },
-      { min: 0, step: 1 }
-    )
+    createConfigNumberInput(state, "Start Ring", ["ring", "startRingInclusive"], {
+      min: 0,
+      step: 1,
+      inverseTransform: Math.floor,
+    })
   );
   ringSection.appendChild(
-    createNumberInput(
-      "End Ring",
-      state.config.ring.endRingExclusive,
-      (value) => {
-        updateConfig(state, {
-          ring: { ...state.config.ring, endRingExclusive: Math.floor(value) },
-        });
-      },
-      { min: 1, step: 1 }
-    )
+    createConfigNumberInput(state, "End Ring", ["ring", "endRingExclusive"], {
+      min: 1,
+      step: 1,
+      inverseTransform: Math.floor,
+    })
   );
 
   // Ring Lamp Counts
-  const ringCountsDiv = document.createElement("div");
-  ringCountsDiv.style.marginBottom = "10px";
-  const ringCountsLabel = document.createElement("label");
-  ringCountsLabel.textContent = "Ring Lamp Counts (comma-separated): ";
-  ringCountsLabel.style.display = "block";
-  ringCountsLabel.style.marginBottom = "5px";
-  const ringCountsInput = document.createElement("input");
-  ringCountsInput.type = "text";
-  ringCountsInput.value = state.config.ring.ringLampCounts.join(", ");
-  ringCountsInput.style.width = "100%";
-  ringCountsInput.style.padding = "5px";
-  ringCountsInput.addEventListener("input", () => {
-    const values = ringCountsInput.value
-      .split(",")
-      .map((s) => parseInt(s.trim(), 10))
-      .filter((n) => !isNaN(n));
-    if (values.length > 0) {
-      updateConfig(state, {
-        ring: { ...state.config.ring, ringLampCounts: values },
-      });
-    }
-  });
-  ringCountsDiv.appendChild(ringCountsLabel);
-  ringCountsDiv.appendChild(ringCountsInput);
-  ringSection.appendChild(ringCountsDiv);
-
-  // Offset Angle (in degrees for UI, convert to radians)
   ringSection.appendChild(
-    createNumberInput(
-      "Offset Angle (degrees)",
-      (state.config.ring.offsetAngle * 180) / Math.PI,
-      (value) => {
-        updateConfig(state, {
-          ring: { ...state.config.ring, offsetAngle: (value * Math.PI) / 180 },
-        });
-      },
-      { min: -360, max: 360, step: 1 }
+    createConfigTextInput(
+      state,
+      "Ring Lamp Counts (comma-separated)",
+      ["ring", "ringLampCounts"],
+      {
+        format: (value) => (Array.isArray(value) ? value.join(", ") : ""),
+        parse: (value) => {
+          const values = value
+            .split(",")
+            .map((s) => parseInt(s.trim(), 10))
+            .filter((n) => !isNaN(n));
+          return values.length > 0 ? values : undefined;
+        },
+      }
     )
   );
 
+  // Offset Angle (in degrees for UI, convert to radians)
+  ringSection.appendChild(
+    createConfigNumberInput(state, "Offset Angle (degrees)", ["ring", "offsetAngle"], {
+      min: -360,
+      max: 360,
+      step: 1,
+      transform: (value) => (value * 180) / Math.PI,
+      inverseTransform: (value) => (value * Math.PI) / 180,
+    })
+  );
+
   // Ring Order
-  const orderDiv = document.createElement("div");
-  orderDiv.style.marginBottom = "10px";
-  const orderLabel = document.createElement("label");
-  orderLabel.textContent = "Ring Order: ";
-  orderLabel.style.display = "block";
-  orderLabel.style.marginBottom = "5px";
-  const orderSelect = document.createElement("select");
-  orderSelect.style.width = "100%";
-  orderSelect.style.padding = "5px";
-  const innerFirst = document.createElement("option");
-  innerFirst.value = "InnerFirst";
-  innerFirst.textContent = "Inner First";
-  const outerFirst = document.createElement("option");
-  outerFirst.value = "OuterFirst";
-  outerFirst.textContent = "Outer First";
-  orderSelect.appendChild(innerFirst);
-  orderSelect.appendChild(outerFirst);
-  orderSelect.value = state.config.ring.order;
-  orderSelect.addEventListener("change", () => {
-    updateConfig(state, {
-      ring: { ...state.config.ring, order: orderSelect.value as "InnerFirst" | "OuterFirst" },
-    });
-  });
-  orderDiv.appendChild(orderLabel);
-  orderDiv.appendChild(orderSelect);
-  ringSection.appendChild(orderDiv);
+  ringSection.appendChild(
+    createConfigSelect(state, "Ring Order", ["ring", "order"], [
+      { value: "InnerFirst", label: "Inner First" },
+      { value: "OuterFirst", label: "Outer First" },
+    ])
+  );
 
   container.appendChild(ringSection);
 
@@ -149,16 +99,11 @@ export function createControls(
   const voronoiSection = document.createElement("div");
   voronoiSection.innerHTML = "<h2>Voronoi Configuration</h2>";
   voronoiSection.appendChild(
-    createNumberInput(
-      "Extension Amount",
-      state.config.voronoi.extensionAmount,
-      (value) => {
-        updateConfig(state, {
-          voronoi: { extensionAmount: value },
-        });
-      },
-      { min: 0, max: 1, step: 0.01 }
-    )
+    createConfigNumberInput(state, "Extension Amount", ["voronoi", "extensionAmount"], {
+      min: 0,
+      max: 1,
+      step: 0.01,
+    })
   );
   container.appendChild(voronoiSection);
 
@@ -167,54 +112,33 @@ export function createControls(
   topoSection.innerHTML = "<h2>Topographic Features</h2>";
   
   // Enable toggle
-  const enabledDiv = document.createElement("div");
-  enabledDiv.style.marginBottom = "10px";
-  const enabledLabel = document.createElement("label");
-  enabledLabel.textContent = "Enable Topo Features: ";
-  const enabledCheckbox = document.createElement("input");
-  enabledCheckbox.type = "checkbox";
-  enabledCheckbox.checked = state.config.topo.enabled;
-  enabledCheckbox.addEventListener("change", () => {
-    updateConfig(state, {
-      topo: {
-        ...state.config.topo,
-        enabled: enabledCheckbox.checked,
+  const fileInputRef: { current?: HTMLInputElement } = {};
+  const showFeaturesCheckboxRef: { current?: HTMLInputElement } = {};
+  const snapEnabledCheckboxRef: { current?: HTMLInputElement } = {};
+
+  topoSection.appendChild(
+    createConfigCheckbox(state, "Enable Topo Features", ["topo", "enabled"], {
+      onChange: (checked) => {
+        if (fileInputRef.current) fileInputRef.current.disabled = !checked;
+        if (showFeaturesCheckboxRef.current) showFeaturesCheckboxRef.current.disabled = !checked;
+        if (snapEnabledCheckboxRef.current) snapEnabledCheckboxRef.current.disabled = !checked;
       },
-    });
-    // Update disabled state of other controls
-    fileInput.disabled = !enabledCheckbox.checked;
-    showFeaturesCheckbox.disabled = !enabledCheckbox.checked;
-    snapEnabledCheckbox.disabled = !enabledCheckbox.checked;
-  });
-  enabledLabel.appendChild(enabledCheckbox);
-  enabledDiv.appendChild(enabledLabel);
-  topoSection.appendChild(enabledDiv);
+    })
+  );
 
   // Feature file input
-  const fileDiv = document.createElement("div");
-  fileDiv.style.marginBottom = "10px";
-  const fileLabel = document.createElement("label");
-  fileLabel.textContent = "Feature File: ";
-  fileLabel.style.display = "block";
-  fileLabel.style.marginBottom = "5px";
-  const fileInput = document.createElement("input");
-  fileInput.type = "text";
-  fileInput.placeholder = "data/features/mt_hood_contour.json";
-  fileInput.value = state.config.topo.featureFile || "";
-  fileInput.disabled = !state.config.topo.enabled;
-  fileInput.style.width = "100%";
-  fileInput.style.padding = "5px";
-  fileInput.addEventListener("input", () => {
-    updateConfig(state, {
-      topo: {
-        ...state.config.topo,
-        featureFile: fileInput.value || undefined,
-      },
-    });
-  });
-  fileDiv.appendChild(fileLabel);
-  fileDiv.appendChild(fileInput);
-  topoSection.appendChild(fileDiv);
+  const fileInputDiv = createConfigTextInput(
+    state,
+    "Feature File",
+    ["topo", "featureFile"],
+    {
+      placeholder: "data/features/mt_hood_contour.json",
+      disabled: !state.config.topo.enabled,
+    }
+  );
+  const fileInput = fileInputDiv.querySelector("input") as HTMLInputElement;
+  fileInputRef.current = fileInput;
+  topoSection.appendChild(fileInputDiv);
 
   // Extraction method display (read-only)
   if (state.config.topo.extractionMethod) {
@@ -238,82 +162,190 @@ export function createControls(
   snapTitle.style.fontSize = "1em";
   snapDiv.appendChild(snapTitle);
   
+  // Ensure snap config exists
+  if (!state.config.topo.snap) {
+    state.config.topo.snap = getDefaultSnapConfig();
+  }
+  
   // Enable snap toggle
-  const snapEnabledDiv = document.createElement("div");
-  snapEnabledDiv.style.marginBottom = "10px";
-  const snapEnabledLabel = document.createElement("label");
-  snapEnabledLabel.textContent = "Enable Edge Snapping: ";
-  const snapEnabledCheckbox = document.createElement("input");
-  snapEnabledCheckbox.type = "checkbox";
-  snapEnabledCheckbox.checked = state.config.topo.snap?.enabled ?? false;
-  snapEnabledCheckbox.disabled = !state.config.topo.enabled;
-  snapEnabledCheckbox.addEventListener("change", () => {
-    const currentSnap = state.config.topo.snap || {
-      enabled: false,
-      attractionStrength: 0.1,
-      repulsionStrength: 0.05,
-      repulsionRadius: 0.1,
-      damping: 0.8,
-      iterations: 20,
-      timestep: 0.1,
-      segmentLength: 0.02,
-      maxDisplacement: 0.05,
-      resolveIntersections: true,
-    };
-    updateConfig(state, {
-      topo: {
-        ...state.config.topo,
-        snap: {
-          ...currentSnap,
-          enabled: snapEnabledCheckbox.checked,
-        },
-      },
-    });
-  });
-  snapEnabledLabel.appendChild(snapEnabledCheckbox);
-  snapEnabledDiv.appendChild(snapEnabledLabel);
+  const snapEnabledDiv = createConfigCheckbox(
+    state,
+    "Enable Edge Snapping",
+    ["topo", "snap", "enabled"],
+    {
+      disabled: !state.config.topo.enabled,
+    }
+  );
+  const snapEnabledCheckbox = snapEnabledDiv.querySelector("input") as HTMLInputElement;
+  snapEnabledCheckboxRef.current = snapEnabledCheckbox;
   snapDiv.appendChild(snapEnabledDiv);
   
   // Snap parameters (only show if enabled)
   if (state.config.topo.snap) {
     snapDiv.appendChild(
-      createNumberInput(
-        "Attraction Strength",
-        state.config.topo.snap.attractionStrength,
-        (value) => {
-          const currentSnap = state.config.topo.snap!;
-          updateConfig(state, {
-            topo: {
-              ...state.config.topo,
-              snap: {
-                ...currentSnap,
-                attractionStrength: value,
-              },
-            },
-          });
-        },
-        { min: 0, max: 1, step: 0.01 }
-      )
+      createConfigRangeInput(state, "Segment Spacing", ["topo", "snap", "segmentSpacing"], {
+        min: 0.01,
+        max: 0.2,
+        step: 0.01,
+      })
     );
     
     snapDiv.appendChild(
-      createNumberInput(
-        "Iterations",
-        state.config.topo.snap.iterations,
-        (value) => {
-          const currentSnap = state.config.topo.snap!;
-          updateConfig(state, {
-            topo: {
-              ...state.config.topo,
-              snap: {
-                ...currentSnap,
-                iterations: Math.floor(value),
-              },
-            },
-          });
-        },
-        { min: 1, max: 100, step: 1 }
+      createConfigRangeInput(state, "Attraction Strength", ["topo", "snap", "attractionStrength"], {
+        min: 0,
+        max: 0.1,
+        step: 0.001,
+      })
+    );
+    
+    snapDiv.appendChild(
+      createConfigRangeInput(state, "Spring Strength", ["topo", "snap", "springStrength"], {
+        min: 0,
+        max: 1.0,
+        step: 0.01,
+      })
+    );
+    
+    snapDiv.appendChild(
+      createConfigCheckbox(state, "Enable Spring Forces", ["topo", "snap", "springEnabled"])
+    );
+    
+    snapDiv.appendChild(
+      createConfigCheckbox(state, "Attract Vertices", ["topo", "snap", "attractVertices"])
+    );
+    
+    snapDiv.appendChild(
+      createConfigSelect(
+        state,
+        "Control Point Source",
+        ["topo", "snap", "controlPointSource"],
+        [
+          { value: "circle", label: "Circle" },
+          { value: "worley", label: "Worley Noise" },
+        ]
       )
+    );
+    
+    // Circle controls
+    const circleControlsDiv = document.createElement("div");
+    circleControlsDiv.style.display = state.config.topo.snap.controlPointSource === "circle" ? "block" : "none";
+    circleControlsDiv.appendChild(
+      createConfigRangeInput(state, "Circle Point Count", ["topo", "snap", "circleCount"], {
+        min: 10,
+        max: 500,
+        step: 10,
+        inverseTransform: Math.floor,
+      })
+    );
+    circleControlsDiv.appendChild(
+      createConfigRangeInput(state, "Circle Radius", ["topo", "snap", "circleRadius"], {
+        min: 0.1,
+        max: 1.0,
+        step: 0.01,
+      })
+    );
+    snapDiv.appendChild(circleControlsDiv);
+    
+    // Worley controls
+    const worleyControlsDiv = document.createElement("div");
+    worleyControlsDiv.style.display = state.config.topo.snap.controlPointSource === "worley" ? "block" : "none";
+    worleyControlsDiv.appendChild(
+      createConfigNumberInput(state, "Sample Point Count", ["topo", "snap", "worleyPointCount"], {
+        min: 100,
+        max: 5000,
+        step: 100,
+        inverseTransform: Math.floor,
+      })
+    );
+    worleyControlsDiv.appendChild(
+      createConfigRangeInput(state, "Noise Threshold", ["topo", "snap", "worleyThreshold"], {
+        min: 0,
+        max: 1,
+        step: 0.01,
+      })
+    );
+    worleyControlsDiv.appendChild(
+      createConfigNumberInput(state, "Seed", ["topo", "snap", "worleySeed"], {
+        min: 0,
+        step: 1,
+        inverseTransform: Math.floor,
+      })
+    );
+    const randomSeedBtn = document.createElement("button");
+    randomSeedBtn.textContent = "Random Seed";
+    randomSeedBtn.style.marginTop = "5px";
+    randomSeedBtn.style.padding = "5px 10px";
+    randomSeedBtn.addEventListener("click", () => {
+      const newSeed = Math.floor(Math.random() * 1000000);
+      updateConfig(state, {
+        topo: {
+          ...state.config.topo,
+          snap: {
+            ...state.config.topo.snap!,
+            worleySeed: newSeed,
+          },
+        },
+      });
+    });
+    worleyControlsDiv.appendChild(randomSeedBtn);
+    snapDiv.appendChild(worleyControlsDiv);
+    
+    // Update visibility when source changes
+    const sourceSelect = snapDiv.querySelector('select') as HTMLSelectElement;
+    if (sourceSelect) {
+      sourceSelect.addEventListener("change", () => {
+        const isCircle = sourceSelect.value === "circle";
+        circleControlsDiv.style.display = isCircle ? "block" : "none";
+        worleyControlsDiv.style.display = isCircle ? "none" : "block";
+      });
+    }
+    
+    snapDiv.appendChild(
+      createConfigCheckbox(state, "Laplacian Smoothing", ["topo", "snap", "smoothingEnabled"])
+    );
+    
+    const smoothingControlsDiv = document.createElement("div");
+    smoothingControlsDiv.style.display = state.config.topo.snap.smoothingEnabled ? "block" : "none";
+    smoothingControlsDiv.appendChild(
+      createConfigRangeInput(state, "Smoothing Strength", ["topo", "snap", "smoothingStrength"], {
+        min: 0,
+        max: 1,
+        step: 0.01,
+      })
+    );
+    snapDiv.appendChild(smoothingControlsDiv);
+    
+    // Update smoothing visibility
+    const smoothingCheckbox = smoothingControlsDiv.previousElementSibling?.querySelector("input") as HTMLInputElement;
+    if (smoothingCheckbox) {
+      smoothingCheckbox.addEventListener("change", () => {
+        smoothingControlsDiv.style.display = smoothingCheckbox.checked ? "block" : "none";
+      });
+    }
+    
+    snapDiv.appendChild(
+      createConfigRangeInput(state, "Damping", ["topo", "snap", "damping"], {
+        min: 0.5,
+        max: 1.0,
+        step: 0.01,
+      })
+    );
+    
+    snapDiv.appendChild(
+      createConfigNumberInput(state, "Iterations per Frame", ["topo", "snap", "iterations"], {
+        min: 1,
+        max: 50,
+        step: 1,
+        inverseTransform: Math.floor,
+      })
+    );
+    
+    snapDiv.appendChild(
+      createConfigNumberInput(state, "Max Total Iterations (0 = unlimited)", ["topo", "snap", "maxIterations"], {
+        min: 0,
+        step: 1,
+        inverseTransform: Math.floor,
+      })
     );
   }
   
@@ -323,178 +355,50 @@ export function createControls(
   // Visualization Section
   const vizSection = document.createElement("div");
   vizSection.innerHTML = "<h2>Visualization</h2>";
+  
   vizSection.appendChild(
-    createColorInput(
-      "Background Color",
-      state.config.visualization.backgroundColor,
-      (value) => {
-        updateConfig(state, {
-          visualization: { ...state.config.visualization, backgroundColor: value },
-        });
-      }
-    )
+    createConfigColorInput(state, "Background Color", ["visualization", "backgroundColor"])
   );
   vizSection.appendChild(
-    createColorInput(
-      "Cell Stroke Color",
-      state.config.visualization.cellStrokeColor,
-      (value) => {
-        updateConfig(state, {
-          visualization: { ...state.config.visualization, cellStrokeColor: value },
-        });
-      }
-    )
+    createConfigColorInput(state, "Cell Stroke Color", ["visualization", "cellStrokeColor"])
   );
   vizSection.appendChild(
-    createColorInput(
-      "Cell Fill Color",
-      state.config.visualization.cellFillColor,
-      (value) => {
-        updateConfig(state, {
-          visualization: { ...state.config.visualization, cellFillColor: value },
-        });
-      }
-    )
+    createConfigColorInput(state, "Cell Fill Color", ["visualization", "cellFillColor"])
   );
   vizSection.appendChild(
-    createColorInput(
-      "LED Point Color",
-      state.config.visualization.ledPointColor,
-      (value) => {
-        updateConfig(state, {
-          visualization: { ...state.config.visualization, ledPointColor: value },
-        });
-      }
-    )
+    createConfigColorInput(state, "LED Point Color", ["visualization", "ledPointColor"])
   );
   vizSection.appendChild(
-    createColorInput(
-      "Circle Stroke Color",
-      state.config.visualization.circleStrokeColor,
-      (value) => {
-        updateConfig(state, {
-          visualization: { ...state.config.visualization, circleStrokeColor: value },
-        });
-      }
-    )
+    createConfigColorInput(state, "Circle Stroke Color", ["visualization", "circleStrokeColor"])
   );
   vizSection.appendChild(
-    createNumberInput(
-      "Stroke Width",
-      state.config.visualization.strokeWidth,
-      (value) => {
-        updateConfig(state, {
-          visualization: { ...state.config.visualization, strokeWidth: value },
-        });
-      },
-      { min: 0.5, max: 10, step: 0.5 }
-    )
+    createConfigNumberInput(state, "Stroke Width", ["visualization", "strokeWidth"], {
+      min: 0.5,
+      max: 10,
+      step: 0.5,
+    })
   );
   
   // Show Features toggle
-  const showFeaturesDiv = document.createElement("div");
-  showFeaturesDiv.style.marginBottom = "10px";
-  const showFeaturesLabel = document.createElement("label");
-  showFeaturesLabel.textContent = "Show Topo Features: ";
-  const showFeaturesCheckbox = document.createElement("input");
-  showFeaturesCheckbox.type = "checkbox";
-  showFeaturesCheckbox.checked = state.config.visualization.showFeatures;
-  showFeaturesCheckbox.disabled = !state.config.topo.enabled;
-  showFeaturesCheckbox.addEventListener("change", () => {
-    updateConfig(state, {
-      visualization: {
-        ...state.config.visualization,
-        showFeatures: showFeaturesCheckbox.checked,
-      },
-    });
-  });
-  showFeaturesLabel.appendChild(showFeaturesCheckbox);
-  showFeaturesDiv.appendChild(showFeaturesLabel);
+  const showFeaturesDiv = createConfigCheckbox(
+    state,
+    "Show Topo Features",
+    ["visualization", "showFeatures"],
+    {
+      disabled: !state.config.topo.enabled,
+    }
+  );
+  const showFeaturesCheckbox = showFeaturesDiv.querySelector("input") as HTMLInputElement;
+  showFeaturesCheckboxRef.current = showFeaturesCheckbox;
   vizSection.appendChild(showFeaturesDiv);
   
   vizSection.appendChild(
-    createColorInput(
-      "Feature Point Color",
-      state.config.visualization.featurePointColor,
-      (value) => {
-        updateConfig(state, {
-          visualization: { ...state.config.visualization, featurePointColor: value },
-        });
-      }
-    )
+    createConfigColorInput(state, "Feature Point Color", ["visualization", "featurePointColor"])
   );
   vizSection.appendChild(
-    createColorInput(
-      "Feature Line Color",
-      state.config.visualization.featureLineColor,
-      (value) => {
-        updateConfig(state, {
-          visualization: { ...state.config.visualization, featureLineColor: value },
-        });
-      }
-    )
+    createConfigColorInput(state, "Feature Line Color", ["visualization", "featureLineColor"])
   );
   
   container.appendChild(vizSection);
 }
 
-function createNumberInput(
-  label: string,
-  value: number,
-  onChange: (value: number) => void,
-  options: { min?: number; max?: number; step?: number } = {}
-): HTMLDivElement {
-  const div = document.createElement("div");
-  div.style.marginBottom = "10px";
-
-  const labelEl = document.createElement("label");
-  labelEl.textContent = `${label}: `;
-  labelEl.style.display = "block";
-  labelEl.style.marginBottom = "5px";
-
-  const input = document.createElement("input");
-  input.type = "number";
-  input.value = value.toString();
-  if (options.min !== undefined) input.min = options.min.toString();
-  if (options.max !== undefined) input.max = options.max.toString();
-  if (options.step !== undefined) input.step = options.step.toString();
-  input.style.width = "100%";
-  input.style.padding = "5px";
-  input.addEventListener("input", () => {
-    const numValue = parseFloat(input.value);
-    if (!isNaN(numValue)) {
-      onChange(numValue);
-    }
-  });
-
-  div.appendChild(labelEl);
-  div.appendChild(input);
-  return div;
-}
-
-function createColorInput(
-  label: string,
-  value: string,
-  onChange: (value: string) => void
-): HTMLDivElement {
-  const div = document.createElement("div");
-  div.style.marginBottom = "10px";
-
-  const labelEl = document.createElement("label");
-  labelEl.textContent = `${label}: `;
-  labelEl.style.display = "block";
-  labelEl.style.marginBottom = "5px";
-
-  const input = document.createElement("input");
-  input.type = "color";
-  input.value = value;
-  input.style.width = "100%";
-  input.style.height = "40px";
-  input.addEventListener("input", () => {
-    onChange(input.value);
-  });
-
-  div.appendChild(labelEl);
-  div.appendChild(input);
-  return div;
-}
