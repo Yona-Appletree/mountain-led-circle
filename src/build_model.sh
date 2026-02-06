@@ -44,8 +44,8 @@ if [ "$STEP" = "process" ] || [ "$STEP" = "all" ]; then
         exit 1
     fi
     
-    echo "Step 2: Processing DEM data and generating OpenSCAD model..."
-    python3 src/process_topo.py data/mt_hood_dem.tif -o mt_hood_model.scad -s 1.0 -z 0.1
+    echo "Step 2: Processing DEM data and generating STL model..."
+    python3 src/process_topo.py data/mt_hood_dem.tif -o generated/mt_hood_model.stl -s 1.0 -z 0.1
     echo ""
-    echo "✓ Complete! Open mt_hood_model.scad in OpenSCAD to view the 3D model."
+    echo "✓ Complete! STL file generated: generated/mt_hood_model.stl"
 fi

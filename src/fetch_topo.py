@@ -180,6 +180,6 @@ Examples:
     
     if success:
         print(f"\n✓ Done! Next step: process the GeoTIFF with:")
-        print(f"  python3 src/process_topo.py {args.output}")
+        print(f"  python3 src/process_topo.py {args.output} -o generated/mt_hood_model.stl")
     else:
         sys.exit(1)
