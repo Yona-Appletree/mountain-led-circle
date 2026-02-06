@@ -21,23 +21,12 @@ export interface SnapConfig {
   springStrength: number;       // Spring constant for Hooke's law between adjacent points
   springEnabled: boolean;      // Whether spring forces are enabled
   attractVertices: boolean;     // Whether vertices are attracted to control points
-  controlPointSource: ControlPointSource; // Source type for control points
-  circleCount: number;         // Number of points for circle source
-  circleRadius: number;        // Radius for circle source
-  worleyPointCount: number;    // Number of candidate points to sample for Worley
-  worleyThreshold: number;    // Threshold for Worley noise (0-1)
-  worleySeed: number;          // Seed for Worley noise
   smoothingEnabled: boolean;  // Whether to apply Laplacian smoothing
   smoothingStrength: number;  // Strength of smoothing (0-1)
   damping: number;             // Velocity damping (0-1)
   iterations: number;          // Number of simulation steps per frame
   maxIterations: number;       // Maximum total iterations (0 = unlimited)
 }
-
-/**
- * Control point source type.
- */
-export type ControlPointSource = "circle" | "worley";
 
 /**
  * Default configuration values.
@@ -50,12 +39,6 @@ export function getDefaultSnapConfig(): SnapConfig {
     springStrength: 0.1,
     springEnabled: true,
     attractVertices: true,
-    controlPointSource: "circle",
-    circleCount: 100,
-    circleRadius: 0.5,
-    worleyPointCount: 1000,
-    worleyThreshold: 0.5,
-    worleySeed: Math.floor(Math.random() * 1000000),
     smoothingEnabled: false,
     smoothingStrength: 0.3,
     damping: 0.9,
@@ -685,12 +668,12 @@ function createVertexKey(point: Point2D): string {
 
 /**
  * Finds the canonical vertex key for a given point.
- * First tries exact key match, then falls back to proximity search.
+ * Uses proximity search with a reasonable tolerance to handle floating point drift.
  */
-function findCanonicalVertexKey(
+export function findCanonicalVertexKey(
   point: Point2D,
   vertexMap: Map<string, Point2D>,
-  eps: number = 1e-6
+  eps: number = 1e-5  // Increased tolerance for floating point matching
 ): string | null {
   // First try exact key match
   const exactKey = createVertexKey(point);
@@ -698,13 +681,22 @@ function findCanonicalVertexKey(
     return exactKey;
   }
   
-  // Fall back to proximity search
+  // Fall back to proximity search - find closest vertex within tolerance
+  let closestKey: string | null = null;
+  let closestDistance = Infinity;
+  
   for (const [key, vertex] of vertexMap) {
-    if (Math.abs(vertex[0] - point[0]) < eps && Math.abs(vertex[1] - point[1]) < eps) {
-      return key;
+    const dx = vertex[0] - point[0];
+    const dy = vertex[1] - point[1];
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    
+    if (dist < eps && dist < closestDistance) {
+      closestKey = key;
+      closestDistance = dist;
     }
   }
-  return null;
+  
+  return closestKey;
 }
 
 /**
@@ -902,17 +894,8 @@ export function snapEdgesToFeatures(
       vertexVelocities.set(key, [0, 0]);
     }
     
-    // Generate control points
-    const controlPoints = createControlPoints(config.controlPointSource, {
-      circleCount: config.circleCount,
-      circleRadius: config.circleRadius,
-      worleyPointCount: config.worleyPointCount,
-      worleyThreshold: config.worleyThreshold,
-      worleySeed: config.worleySeed,
-    });
-    
-    // Combine feature points with control points
-    const allControlPoints = [...featurePoints, ...controlPoints];
+    // Control points come only from the feature file
+    const allControlPoints = featurePoints;
     
     // Run simulation
     let totalIterations = 0;
@@ -935,6 +918,7 @@ export function snapEdgesToFeatures(
     }
     
     // Reconstruct cells from canonical edges (pass simulated vertex map)
+    // Note: vertexMapping not available in legacy function, will use proximity matching
     const reconstructed = reconstructCells(cells, cellEdges, canonicalEdges, vertexMap);
     
     // Validate: check if reconstruction produced valid cells

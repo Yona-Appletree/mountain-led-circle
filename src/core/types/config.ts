@@ -26,12 +26,6 @@ export interface TopoConfig {
     springStrength: number;
     springEnabled: boolean;
     attractVertices: boolean;
-    controlPointSource: "circle" | "worley";
-    circleCount: number;
-    circleRadius: number;
-    worleyPointCount: number;
-    worleyThreshold: number;
-    worleySeed: number;
     smoothingEnabled: boolean;
     smoothingStrength: number;
     damping: number;

@@ -6,7 +6,6 @@ import {
   discretizeEdges,
   simulateStep,
   reconstructCells,
-  createControlPoints,
   type CanonicalEdge,
   type CellEdge,
 } from "./snap";
@@ -59,14 +58,23 @@ export class SnapManager {
       
       // Collect all vertices from cells (use consistent key format)
       const vertexMap = new Map<string, Point2D>();
+      const cellVertexToKey = new Map<number, Map<number, string>>();
       
-      for (const cell of cells) {
-        for (const vertex of cell.polygon) {
+      for (let cellIndex = 0; cellIndex < cells.length; cellIndex++) {
+        const cell = cells[cellIndex];
+        if (!cellVertexToKey.has(cellIndex)) {
+          cellVertexToKey.set(cellIndex, new Map());
+        }
+        const vertexKeyMap = cellVertexToKey.get(cellIndex)!;
+        
+        for (let vertexIndex = 0; vertexIndex < cell.polygon.length; vertexIndex++) {
+          const vertex = cell.polygon[vertexIndex];
           // Use same precision as findCanonicalVertexKey
           const key = `${vertex[0].toFixed(10)},${vertex[1].toFixed(10)}`;
           if (!vertexMap.has(key)) {
             vertexMap.set(key, [...vertex]);
           }
+          vertexKeyMap.set(vertexIndex, key);
         }
       }
       
@@ -76,17 +84,8 @@ export class SnapManager {
         vertexVelocities.set(key, [0, 0]);
       }
       
-      // Generate control points
-      const controlPoints = createControlPoints(config.controlPointSource, {
-        circleCount: config.circleCount,
-        circleRadius: config.circleRadius,
-        worleyPointCount: config.worleyPointCount,
-        worleyThreshold: config.worleyThreshold,
-        worleySeed: config.worleySeed,
-      });
-      
-      // Combine feature points with control points
-      const allControlPoints = [...featurePoints, ...controlPoints];
+      // Control points come only from the feature file
+      const allControlPoints = featurePoints;
       
       this.state = {
         originalCells: cells,
