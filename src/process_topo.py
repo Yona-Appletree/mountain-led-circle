@@ -205,8 +205,8 @@ if __name__ == '__main__':
     import argparse
     
     parser = argparse.ArgumentParser(description='Process DEM GeoTIFF and generate OpenSCAD model')
-    parser.add_argument('input_file', default='mt_hood_dem.tif', nargs='?',
-                        help='Input GeoTIFF file (default: mt_hood_dem.tif)')
+    parser.add_argument('input_file', default='data/mt_hood_dem.tif', nargs='?',
+                        help='Input GeoTIFF file (default: data/mt_hood_dem.tif)')
     parser.add_argument('-o', '--output', default='mt_hood_model.scad',
                         help='Output SCAD file (default: mt_hood_model.scad)')
     parser.add_argument('-s', '--scale', type=float, default=1.0,

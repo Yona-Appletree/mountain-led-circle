@@ -102,6 +102,11 @@ def fetch_usgs_dem(dataset_name, south, north, west, east, api_key, output_file)
 
 def fetch_dem(base_url, params, output_file):
     """Make API request and save the GeoTIFF file."""
+    # Create output directory if it doesn't exist
+    output_dir = os.path.dirname(output_file)
+    if output_dir and not os.path.exists(output_dir):
+        os.makedirs(output_dir, exist_ok=True)
+    
     response = requests.get(base_url, params=params, stream=True)
     
     if response.status_code == 200:
@@ -145,8 +150,8 @@ Examples:
                         choices=['SRTMGL1', 'SRTMGL3', 'AW3D30', 'COP30', 'NASADEM',
                                 'USGS30m', 'USGS10m', 'USGS1m'],
                         help='Dataset to fetch (default: SRTMGL1)')
-    parser.add_argument('-o', '--output', default='mt_hood_dem.tif',
-                        help='Output GeoTIFF file (default: mt_hood_dem.tif)')
+    parser.add_argument('-o', '--output', default='data/mt_hood_dem.tif',
+                        help='Output GeoTIFF file (default: data/mt_hood_dem.tif)')
     parser.add_argument('--radius', type=float, default=1.0,
                         help='Radius in km around Mount Hood (default: 1.0)')
     
@@ -175,6 +180,6 @@ Examples:
     
     if success:
         print(f"\n✓ Done! Next step: process the GeoTIFF with:")
-        print(f"  python3 process_topo.py {args.output}")
+        print(f"  python3 src/process_topo.py {args.output}")
     else:
         sys.exit(1)
