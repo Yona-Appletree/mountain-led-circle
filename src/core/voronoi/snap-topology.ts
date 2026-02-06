@@ -61,27 +61,27 @@ function calculateAttractionForPosition(
   controlPoints: Point2D[],
   strength: number
 ): Point2D {
-  if (controlPoints.length === 0) {
-    return [0, 0];
-  }
-  
-  let totalForce: Point2D = [0, 0];
+  let force: Point2D = [0, 0];
+  const searchRadius = 0.3; // Only consider nearby control points
+  const minDistance = 0.01; // Minimum distance to prevent huge forces
   
   for (const controlPoint of controlPoints) {
     const dx = controlPoint[0] - position[0];
     const dy = controlPoint[1] - position[1];
-    const distSq = dx * dx + dy * dy;
+    const r2 = dx * dx + dy * dy;
+    const r = Math.sqrt(r2);
     
-    if (distSq < 1e-10) continue; // Avoid division by zero
+    if (r > searchRadius || r < 1e-10) continue;
     
-    const dist = Math.sqrt(distSq);
-    const forceMagnitude = strength / distSq; // Inverse square law
+    const effectiveR = Math.max(r, minDistance);
+    const effectiveR2 = effectiveR * effectiveR;
+    const magnitude = (strength * minDistance * minDistance) / effectiveR2;
     
-    totalForce[0] += (dx / dist) * forceMagnitude;
-    totalForce[1] += (dy / dist) * forceMagnitude;
+    force[0] += (dx / r) * magnitude;
+    force[1] += (dy / r) * magnitude;
   }
   
-  return totalForce;
+  return force;
 }
 
 /**
@@ -139,6 +139,7 @@ function calculateSpringForce(
   }
   
   // Connect to vertices at segment endpoints
+  // Note: rest length for vertex connections should be 0 (vertices are at endpoints)
   if (linePoint.pointIndex === 0) {
     const startVertex = vertices[segment.startVertexIndex];
     const dx = startVertex[0] - linePoint.position[0];
@@ -146,7 +147,7 @@ function calculateSpringForce(
     const currentLength = Math.sqrt(dx * dx + dy * dy);
     
     if (currentLength > 1e-10) {
-      const restLength = linePoint.restLength;
+      const restLength = 0; // Vertex should be at the endpoint
       const displacement = currentLength - restLength;
       const magnitude = springConstant * displacement;
       
@@ -162,7 +163,7 @@ function calculateSpringForce(
     const currentLength = Math.sqrt(dx * dx + dy * dy);
     
     if (currentLength > 1e-10) {
-      const restLength = linePoint.restLength;
+      const restLength = 0; // Vertex should be at the endpoint
       const displacement = currentLength - restLength;
       const magnitude = springConstant * displacement;
       
